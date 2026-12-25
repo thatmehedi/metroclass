@@ -1,0 +1,132 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <style>
+    .hub-notification-list { display: grid; gap: 14px; }
+    .hub-notification-card {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      padding: 20px 24px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+    }
+    .hub-notification-card.unread {
+      border-left: 4px solid #ff3b4f;
+      background: linear-gradient(135deg, rgba(255, 59, 79, 0.14), rgba(255, 255, 255, 0.05));
+    }
+    .hub-notification-card h2 {
+      margin: 6px 0 6px;
+      font-size: 1.12rem;
+      font-weight: 700;
+      color: #f5f7f9;
+    }
+    .hub-notification-card p {
+      margin: 0 0 8px;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      color: #c7cdd7;
+    }
+    .hub-notification-card small {
+      color: #9aa3b2;
+      font-size: 0.8rem;
+    }
+    .notification-type-tag {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .tag-announcement { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+    .tag-assignment { background: rgba(168, 238, 108, 0.18); color: #a8ee6c; }
+    .tag-deadline { background: rgba(251, 146, 60, 0.20); color: #fdba74; }
+    .tag-general { background: rgba(148, 163, 184, 0.20); color: #cbd5e1; }
+    .notification-unread-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ff3b4f;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+    .notification-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    @media (max-width: 700px) {
+      .hub-notification-card { flex-direction: column; align-items: flex-start; padding: 18px; }
+    }
+  </style>
+  <title>Notifications | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-2">
+          <div>
+            <p class="hub-eyebrow">UPDATES &amp; ALERTS</p>
+            <h1 class="hub-heading">Notifications</h1>
+          </div>
+          {% if unread_notifications_count > 0 %}
+            <form action="{% url 'mark_all_notifications_as_read' %}" method="post" class="m-0">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm hub-primary-button">Mark All as Read</button>
+            </form>
+          {% endif %}
+        </div>
+        <p class="hub-subtitle hub-page-subtitle">Course announcements and approaching assignment deadline reminders.</p>
+
+        <div class="hub-notification-list">
+          {% for notification in notifications %}
+            <article class="hub-notification-card {% if not notification.is_read %}unread{% endif %}">
+              <div class="flex-grow-1">
+                <div>
+                  {% if notification.notification_type == 'announcement' %}
+                    <span class="notification-type-tag tag-announcement">Announcement</span>
+                  {% elif notification.notification_type == 'assignment' %}
+                    <span class="notification-type-tag tag-assignment">New Assignment</span>
+                  {% elif notification.notification_type == 'deadline' %}
+                    <span class="notification-type-tag tag-deadline">Deadline Reminder</span>
+                  {% else %}
+                    <span class="notification-type-tag tag-general">General</span>
+                  {% endif %}
+                  {% if not notification.is_read %}
+                    <span class="notification-unread-dot" title="Unread"></span>
+                  {% endif %}
+                </div>
+                <h2>{{ notification.title }}</h2>
+                <p>{{ notification.message|linebreaksbr }}</p>
+                <small>{{ notification.created_at|date:"M d, Y, g:i A" }}</small>
+              </div>
+              <div class="notification-actions">
+                {% if notification.link %}
+                  <a href="{% url 'mark_notification_as_read' notification.id %}" class="btn btn-sm btn-outline-light">View</a>
+                {% elif not notification.is_read %}
+                  <a href="{% url 'mark_notification_as_read' notification.id %}" class="btn btn-sm btn-outline-secondary">Mark Read</a>
+                {% endif %}
+              </div>
+            </article>
+          {% empty %}
+            <div class="hub-summary-card">
+              <p>You have no notifications right now.</p>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 Metro Class. Classroom management made simple.</footer>
+</body>
+</html>

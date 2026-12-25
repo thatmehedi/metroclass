@@ -25,6 +25,12 @@
       <a href="{% url 'all_announcements' %}" class="{% if active_nav == 'announcements' %}active{% endif %}">Announcements</a>
       <a href="{% url 'deadlines' %}" class="{% if active_nav == 'deadlines' %}active{% endif %}">Deadlines</a>
     {% endif %}
+    <a href="{% url 'notification_list' %}" class="{% if active_nav == 'notifications' %}active{% endif %} d-inline-flex align-items-center">
+      <span>Notifications</span>
+      {% if unread_notifications_count > 0 %}
+        <span style="background-color:#ff3b4f;color:#fff;font-size:0.7rem;font-weight:700;padding:2px 7px;border-radius:999px;margin-left:6px;line-height:1.2;">{{ unread_notifications_count }}</span>
+      {% endif %}
+    </a>
     <a href="{% url 'edit_profile' %}" class="{% if active_nav == 'settings' %}active{% endif %}">Settings</a>
   </nav>
   <div class="hub-top-user d-flex align-items-center gap-2 gap-md-3">
