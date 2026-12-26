@@ -198,6 +198,6 @@ Latest result: **`Ran 43 tests — OK`** (`System check identified no issues`).
 
 <div align="center">
 
-Built by **[Mehedi Hasan](https://github.com/thatmehedi)** · University Project (Group ID: `232-115-005`)
+Built by **[Mehedi Hasan](https://github.com/thatmehedi)** · University Project (ID: `232-115-005`)
 
 </div>
