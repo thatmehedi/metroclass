@@ -227,3 +227,30 @@ class PdfPreviewAndSearchTests(TestCase):
             files={"file": SimpleUploadedFile("lec.pdf", b"%PDF-1.4\n%ok")},
         )
         self.assertTrue(ok_form.is_valid())
+
+    def test_split_settings_and_postgresql_database_url(self):
+        from metroclass.settings import local, production
+        from metroclass.settings.base import parse_database_url
+
+        # Default falls back cleanly to SQLite
+        sqlite_cfg = parse_database_url("")
+        self.assertEqual(sqlite_cfg["ENGINE"], "django.db.backends.sqlite3")
+
+        # PostgreSQL URL parses cleanly including port and sslmode
+        pg_cfg = parse_database_url(
+            "postgresql://metro_user:s3cr3t@db.example.com:5433/metroclass?sslmode=require"
+        )
+        self.assertEqual(pg_cfg["ENGINE"], "django.db.backends.postgresql")
+        self.assertEqual(pg_cfg["NAME"], "metroclass")
+        self.assertEqual(pg_cfg["USER"], "metro_user")
+        self.assertEqual(pg_cfg["PASSWORD"], "s3cr3t")
+        self.assertEqual(pg_cfg["HOST"], "db.example.com")
+        self.assertEqual(pg_cfg["PORT"], "5433")
+        self.assertEqual(pg_cfg["OPTIONS"], {"sslmode": "require"})
+
+        # Local vs Production split settings flags
+        self.assertTrue(local.DEBUG)
+        self.assertFalse(production.DEBUG)
+        self.assertTrue(production.SESSION_COOKIE_SECURE)
+        self.assertTrue(production.CSRF_COOKIE_SECURE)
+        self.assertEqual(production.SECURE_HSTS_SECONDS, 31536000)
