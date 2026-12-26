@@ -187,6 +187,8 @@ DEFAULT_FROM_EMAIL = os.environ.get(
 )
 
 # Production security hardening (automatically active when DJANGO_DEBUG=False)
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
