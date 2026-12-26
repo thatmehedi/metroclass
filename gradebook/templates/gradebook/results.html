@@ -1,0 +1,196 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>Results &amp; CGPA | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" with active_nav="results" %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        {% if messages %}
+          {% for message in messages %}
+            <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+
+        <header class="overview-header mc-results-header">
+          <div>
+            <p class="hub-eyebrow">ACADEMIC TRANSCRIPT</p>
+            <h1 class="hub-heading">Results &amp; CGPA</h1>
+            <p class="hub-subtitle mb-0">
+              {{ user.display_name }}{% if user.student_id %} &middot; ID {{ user.student_id }}{% endif %}
+            </p>
+          </div>
+          <div class="overview-header-actions mc-no-print">
+            <button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print Transcript</button>
+          </div>
+        </header>
+
+        <section class="mc-kpi-grid mb-4">
+          <article class="hub-summary-card">
+            <p class="mc-kpi-label">Cumulative CGPA</p>
+            <div class="mc-kpi-value mc-text-brand">
+              {% if transcript.cgpa is not None %}{{ transcript.cgpa }}{% else %}&mdash;{% endif %}
+            </div>
+            <p class="mc-kpi-sub">Out of 4.00</p>
+          </article>
+          <article class="hub-summary-card">
+            <p class="mc-kpi-label">Completed Credits</p>
+            <div class="mc-kpi-value">{{ transcript.completed_credits|floatformat:1 }}</div>
+            <p class="mc-kpi-sub">{% if transcript.retakes_replaced %}{{ transcript.retakes_replaced }} retake{{ transcript.retakes_replaced|pluralize }} replaced{% else %}Unique passed credits{% endif %}</p>
+          </article>
+          <article class="hub-summary-card">
+            <p class="mc-kpi-label">Latest SGPA</p>
+            <div class="mc-kpi-value mc-text-green">
+              {% if transcript.latest_sgpa is not None %}{{ transcript.latest_sgpa }}{% else %}&mdash;{% endif %}
+            </div>
+            <p class="mc-kpi-sub">{% if transcript.latest_semester %}Semester {{ transcript.latest_semester }}{% else %}No final results yet{% endif %}</p>
+          </article>
+          <article class="hub-summary-card">
+            <p class="mc-kpi-label">Courses Completed</p>
+            <div class="mc-kpi-value">{{ transcript.unique_completed_count }}</div>
+            <p class="mc-kpi-sub">{{ transcript.total_courses }} enrolled total</p>
+          </article>
+        </section>
+
+        {% if transcript.semesters %}
+          <div class="mc-year-filters mc-no-print mb-3" role="tablist" aria-label="Filter semesters by year">
+            <button type="button" class="mc-year-tab active" data-year-filter="all">All Years</button>
+            <button type="button" class="mc-year-tab" data-year-filter="1">Year 1</button>
+            <button type="button" class="mc-year-tab" data-year-filter="2">Year 2</button>
+            <button type="button" class="mc-year-tab" data-year-filter="3">Year 3</button>
+            <button type="button" class="mc-year-tab" data-year-filter="4">Year 4</button>
+          </div>
+
+          <div class="mc-semester-list" id="mcSemesterList">
+            {% for sem in transcript.semesters %}
+              <article class="mc-panel mc-semester-card mb-3" data-year="{{ sem.year }}">
+                <div class="mc-panel-head mc-semester-head">
+                  <div>
+                    <h2 class="mb-0">{{ sem.label }}</h2>
+                    <small class="mc-muted">{{ sem.entries|length }} course{{ sem.entries|length|pluralize }} &middot; {{ sem.semester_credits|floatformat:1 }} credit{{ sem.semester_credits|floatformat:1|pluralize }}</small>
+                  </div>
+                  <div class="mc-semester-pills">
+                    <span class="mc-pill {% if sem.sgpa is not None %}mc-pill-brand{% else %}mc-pill-muted{% endif %}">
+                      SGPA {% if sem.sgpa is not None %}{{ sem.sgpa }}{% else %}&mdash;{% endif %}
+                    </span>
+                    <span class="mc-pill {% if sem.running_cgpa is not None %}mc-pill-green{% else %}mc-pill-muted{% endif %}">
+                      CGPA {% if sem.running_cgpa is not None %}{{ sem.running_cgpa }}{% else %}&mdash;{% endif %}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="mc-table-wrap">
+                  <table class="mc-table mc-transcript-table">
+                    <thead>
+                      <tr>
+                        <th>Course</th>
+                        <th class="text-center">Credits</th>
+                        <th class="text-center">Sem /60</th>
+                        <th class="text-center">Final /40</th>
+                        <th class="text-center">Total /100</th>
+                        <th class="text-center">Grade</th>
+                        <th class="text-center">GPA</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for entry in sem.entries %}
+                        <tr class="{% if entry.is_superseded %}mc-row-superseded{% endif %}">
+                          <td>
+                            <div class="mc-transcript-course">
+                              <span class="mc-dot" style="background:{{ entry.course.accent_color }};"></span>
+                              <div>
+                                <div class="mc-transcript-title-row">
+                                  <a href="{% url 'course_detail' entry.course.id %}?tab=marks" class="mc-link"><strong>{{ entry.course.title }}</strong></a>
+                                  {% if entry.subject_code %}
+                                    <span class="mc-code-tag">{{ entry.subject_code }}</span>
+                                  {% endif %}
+                                  {% if entry.retaken_in %}
+                                    <span class="mc-pill mc-pill-orange">Retaken in {{ entry.retaken_in }}</span>
+                                  {% elif entry.is_retake %}
+                                    <span class="mc-pill mc-pill-info">Retake</span>
+                                  {% endif %}
+                                  {% if entry.course.is_archived %}
+                                    <span class="mc-pill mc-pill-muted">Completed</span>
+                                  {% endif %}
+                                </div>
+                                <small class="mc-muted">
+                                  {{ entry.course.teacher.display_name }}{% if entry.course.group %} &middot; {{ entry.course.group.name }}{% endif %}
+                                </small>
+                              </div>
+                            </div>
+                          </td>
+                          <td class="text-center">{{ entry.credits|floatformat:1 }}</td>
+                          <td class="text-center">
+                            {% if entry.summary.continuous_earned is not None %}{{ entry.summary.continuous_earned }}{% else %}&mdash;{% endif %}
+                          </td>
+                          <td class="text-center">
+                            {% if entry.summary.final_earned is not None %}{{ entry.summary.final_earned }}{% else %}&mdash;{% endif %}
+                          </td>
+                          <td class="text-center">
+                            {% if entry.summary.is_final_ready %}{{ entry.summary.total_earned }}{% else %}&mdash;{% endif %}
+                          </td>
+                          <td class="text-center">
+                            {% if entry.summary.letter_grade %}
+                              {% if entry.is_superseded %}
+                                <span class="mc-pill mc-pill-muted">{{ entry.summary.letter_grade }}</span>
+                              {% elif entry.summary.fail_reason %}
+                                <span class="mc-pill mc-pill-red" title="{{ entry.summary.fail_reason }}">F</span>
+                              {% else %}
+                                <span class="mc-pill mc-pill-green">{{ entry.summary.letter_grade }}</span>
+                              {% endif %}
+                            {% else %}
+                              <span class="mc-muted small">Pending</span>
+                            {% endif %}
+                          </td>
+                          <td class="text-center">
+                            {% if entry.summary.gpa is not None %}{{ entry.summary.gpa }}{% else %}&mdash;{% endif %}
+                          </td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+          <p class="mc-muted small mb-0" id="mcYearEmpty" hidden>No courses found for this year yet.</p>
+        {% else %}
+          <article class="mc-panel text-center py-5">
+            <h2 class="mb-2">No courses yet</h2>
+            <p class="mc-muted mb-3">Join a course to start tracking your published semester marks and CGPA.</p>
+            <a href="{% url 'join_course' %}" class="btn hub-primary-button">+ Join Course</a>
+          </article>
+        {% endif %}
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer mc-no-print">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+
+  <script>
+    (function () {
+      const tabs = document.querySelectorAll('.mc-year-tab');
+      const cards = document.querySelectorAll('.mc-semester-card');
+      const empty = document.getElementById('mcYearEmpty');
+      if (!tabs.length) return;
+      tabs.forEach(tab => tab.addEventListener('click', () => {
+        const year = tab.dataset.yearFilter;
+        tabs.forEach(t => t.classList.toggle('active', t === tab));
+        let visible = 0;
+        cards.forEach(card => {
+          const show = year === 'all' || card.dataset.year === year;
+          card.hidden = !show;
+          if (show) visible += 1;
+        });
+        if (empty) empty.hidden = visible > 0;
+      }));
+    })();
+  </script>
+</body>
+</html>

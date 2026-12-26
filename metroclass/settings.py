@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     'accounts',
     'courses',
     'notifications',
+    'gradebook',
 ]
 
 MIDDLEWARE = [
@@ -181,3 +182,12 @@ DEFAULT_FROM_EMAIL = os.environ.get(
     if EMAIL_HOST_USER
     else "MetroClass <no-reply@metroclass.local>",
 )
+
+# Production security hardening (automatically active when DJANGO_DEBUG=False)
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True

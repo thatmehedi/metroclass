@@ -1,3 +1,75 @@
 {% load static %}
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet"><link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c"><title>Create Course | MetroClass</title></head>
-<body class="hub-page d-flex flex-column">{% include "courses/_hub_topbar.html" with active_nav="courses" %}<div class="hub-layout flex-grow-1">{% include "courses/_hub_sidebar.html" with active_nav="courses" %}<main class="hub-main"><section class="hub-form-page"><a href="{% url 'dashboard' %}" class="btn btn-sm btn-outline-secondary hub-back-link">← Back to dashboard</a><p class="hub-eyebrow">TEACHER TOOLS</p><h1 class="hub-heading">Create a course</h1><p class="hub-subtitle">Add a course for your students. MetroClass creates the join code automatically.</p><div class="hub-form-card"><form method="post">{% csrf_token %}{% for field in form %}<div class="mb-3"><label for="{{ field.id_for_label }}" class="form-label fw-semibold">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>{% endfor %}<button type="submit" class="btn hub-primary-button w-100">Create Course</button></form></div></section></main></div><footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>Create Course | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" with active_nav="courses" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" with active_nav="courses" %}
+    <main class="hub-main">
+      <section class="hub-form-page">
+        <a href="{% url 'my_courses' %}" class="btn btn-sm btn-outline-secondary hub-back-link">&larr; Back to courses</a>
+        <p class="hub-eyebrow">TEACHER TOOLS</p>
+        <h1 class="hub-heading">Create a course</h1>
+        <p class="hub-subtitle">Add a course for your students. MetroClass creates the join code automatically.</p>
+        <div class="hub-form-card">
+          <form method="post">
+            {% csrf_token %}
+            <div class="mb-3">
+              <label for="{{ form.title.id_for_label }}" class="form-label fw-semibold">{{ form.title.label }}</label>
+              {{ form.title }}
+              {% for error in form.title.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="row g-3 mb-3">
+              <div class="col-sm-7">
+                <label for="{{ form.subject_code.id_for_label }}" class="form-label fw-semibold">{{ form.subject_code.label }}</label>
+                {{ form.subject_code }}
+                {% for error in form.subject_code.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+              </div>
+              <div class="col-sm-5">
+                <label for="{{ form.credits.id_for_label }}" class="form-label fw-semibold">{{ form.credits.label }}</label>
+                {{ form.credits }}
+                {% for error in form.credits.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+              </div>
+            </div>
+            <div class="row g-3 mb-3">
+              <div class="col-sm-6">
+                <label for="{{ form.group.id_for_label }}" class="form-label fw-semibold">{{ form.group.label }}</label>
+                {{ form.group }}
+                {% for error in form.group.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+              </div>
+              <div class="col-sm-6">
+                <label for="{{ form.semester.id_for_label }}" class="form-label fw-semibold">{{ form.semester.label }}</label>
+                {{ form.semester }}
+                {% for error in form.semester.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+              </div>
+            </div>
+            <div class="mb-3">
+              <label for="{{ form.new_group_name.id_for_label }}" class="form-label fw-semibold">{{ form.new_group_name.label }}</label>
+              {{ form.new_group_name }}
+              {% for error in form.new_group_name.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="mb-3">
+              <label for="{{ form.description.id_for_label }}" class="form-label fw-semibold">{{ form.description.label }}</label>
+              {{ form.description }}
+              {% for error in form.description.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="mb-4">
+              <label for="{{ form.accent_color.id_for_label }}" class="form-label fw-semibold">{{ form.accent_color.label }}</label>
+              {{ form.accent_color }}
+              {% for error in form.accent_color.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+            <button type="submit" class="btn hub-primary-button w-100">Create Course</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+</body>
+</html>

@@ -1,24 +1,84 @@
+{% load static %}
 <aside class="hub-sidebar">
   <div class="hub-nav-content">
-    <span class="hub-sidebar-label">{% if user.role == "teacher" %}TEACHER NAVIGATION{% else %}NAVIGATION{% endif %}</span>
-    <a href="{% url 'dashboard' %}" class="hub-nav-link {% if active_nav == 'overview' %}active{% endif %}"><span>&#9638;</span><span class="hub-nav-label">Overview</span></a>
-    <button class="hub-nav-link hub-course-menu-toggle {% if active_nav == 'courses' %}active{% endif %}" type="button" aria-expanded="{% if active_nav == 'courses' or active_course_id %}true{% else %}false{% endif %}"><span>&#9635;</span><span class="hub-nav-label">My Courses</span><span class="hub-course-toggle-icon" aria-hidden="true"></span></button>
-    <div class="hub-course-nav-list {% if active_nav == 'courses' or active_course_id %}is-open{% endif %}">
-      {% for course in navigation_courses %}
-        <a href="{% url 'course_detail' course.id %}" class="hub-course-nav-item {% if course.id == active_course_id %}active-course-nav-item{% endif %}" {% if course.id == active_course_id %}id="active-course-navigation"{% endif %}><strong>{{ course.title }}</strong><small>Code: {{ course.course_code }}</small></a>
+    <a href="{% url 'dashboard' %}" class="mc-brand">
+      <div class="mc-brand-logo-wrap">
+        <img src="{% static 'core/images/logo.png' %}" alt="MetroClass logo">
+      </div>
+      <div class="mc-brand-text">
+        <strong>MetroClass</strong>
+        <small>Classroom Platform</small>
+      </div>
+    </a>
+
+    <span class="hub-sidebar-label">WORKSPACE</span>
+    <a href="{% url 'dashboard' %}" class="hub-nav-link {% if active_nav == 'overview' %}active{% endif %}">
+      <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span class="hub-nav-label">Overview</span>
+    </a>
+    <a href="{% url 'analytics_dashboard' %}" class="hub-nav-link {% if active_nav == 'analytics' %}active{% endif %}">
+      <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+      <span class="hub-nav-label">Analytics</span>
+    </a>
+    <a href="{% url 'notification_list' %}" class="hub-nav-link {% if active_nav == 'notifications' %}active{% endif %}">
+      <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      <span class="hub-nav-label">Notifications</span>
+      {% if unread_notifications_count > 0 %}<span class="mc-nav-badge">{{ unread_notifications_count }}</span>{% endif %}
+    </a>
+
+    {% if user.role == "teacher" %}
+      <a href="{% url 'to_review' %}" class="hub-nav-link {% if active_nav == 'review' %}active{% endif %}">
+        <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/></svg>
+        <span class="hub-nav-label">To Review</span>
+      </a>
+      <a href="{% url 'all_announcements' %}" class="hub-nav-link {% if active_nav == 'announcements' %}active{% endif %}">
+        <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="hub-nav-label">Class Updates</span>
+      </a>
+    {% else %}
+      <a href="{% url 'student_results' %}" class="hub-nav-link {% if active_nav == 'results' %}active{% endif %}">
+        <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/></svg>
+        <span class="hub-nav-label">Results &amp; CGPA</span>
+      </a>
+      <a href="{% url 'all_announcements' %}" class="hub-nav-link {% if active_nav == 'announcements' %}active{% endif %}">
+        <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="hub-nav-label">Announcements</span>
+      </a>
+      <a href="{% url 'deadlines' %}" class="hub-nav-link {% if active_nav == 'deadlines' %}active{% endif %}">
+        <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        <span class="hub-nav-label">Deadlines</span>
+      </a>
+    {% endif %}
+
+    <span class="hub-sidebar-label mc-sidebar-label-gap">COURSES</span>
+    <a href="{% url 'my_courses' %}" class="hub-nav-link {% if active_nav == 'courses' %}active{% endif %}">
+      <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      <span class="hub-nav-label">All Courses</span>
+    </a>
+    <div class="mc-sidebar-courses">
+      {% for course in navigation_courses|slice:":5" %}
+        <a href="{% url 'course_detail' course.id %}" class="mc-course-nav-link {% if course.id == active_course_id %}active{% endif %}">
+          <span class="mc-course-dot" style="background:{{ course.accent_color }};"></span>
+          <span class="mc-course-nav-title">{{ course.title }}</span>
+        </a>
       {% empty %}
-        <span class="hub-course-nav-empty">No courses yet.</span>
+        <span class="mc-sidebar-empty">No courses yet.</span>
       {% endfor %}
     </div>
-    {% if user.role == "teacher" %}
-      <a href="{% url 'to_review' %}" class="hub-nav-link {% if active_nav == 'review' %}active{% endif %}"><span>&#10003;</span><span class="hub-nav-label">To Review</span></a>
-      <a href="{% url 'all_announcements' %}" class="hub-nav-link {% if active_nav == 'announcements' %}active{% endif %}"><span>&#9673;</span><span class="hub-nav-label">Class Updates</span></a>
-    {% else %}
-      <a href="{% url 'all_announcements' %}" class="hub-nav-link {% if active_nav == 'announcements' %}active{% endif %}"><span>&#9673;</span><span class="hub-nav-label">Announcements</span></a>
-      <a href="{% url 'deadlines' %}" class="hub-nav-link {% if active_nav == 'deadlines' %}active{% endif %}"><span>&#9719;</span><span class="hub-nav-label">Deadlines</span></a>
-    {% endif %}
-    <a href="{% url 'notification_list' %}" class="hub-nav-link {% if active_nav == 'notifications' %}active{% endif %}"><span>&#128276;</span><span class="hub-nav-label">Notifications{% if unread_notifications_count > 0 %} <span style="background-color:#ff3b4f;color:#fff;font-size:0.68rem;font-weight:700;padding:2px 6px;border-radius:999px;margin-left:6px;">{{ unread_notifications_count }}</span>{% endif %}</span></a>
-    <a href="{% url 'edit_profile' %}" class="hub-nav-link {% if active_nav == 'settings' %}active{% endif %}"><span>&#9881;</span><span class="hub-nav-label">Settings</span></a>
+
+    <span class="hub-sidebar-label mc-sidebar-label-gap">ACCOUNT</span>
+    <a href="{% url 'edit_profile' %}" class="hub-nav-link {% if active_nav == 'settings' %}active{% endif %}">
+      <svg class="mc-nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+      <span class="hub-nav-label">Settings</span>
+    </a>
+
+    <div class="mc-sidebar-user">
+      <div class="mc-sidebar-avatar">{{ user.display_name|first|upper }}</div>
+      <div class="mc-sidebar-user-text">
+        <strong>{{ user.display_name }}</strong>
+        <small>{% if user.role == "teacher" %}Teacher workspace{% else %}Student workspace{% endif %}</small>
+      </div>
+    </div>
   </div>
   <button class="mobile-nav-backdrop" type="button" aria-label="Close navigation"></button>
 </aside>
@@ -32,26 +92,12 @@
   document.querySelectorAll('.mobile-nav-backdrop').forEach(button => button.addEventListener('click', () => {
     const sidebar = button.closest('.hub-sidebar');
     sidebar.classList.remove('mobile-menu-open');
-    sidebar.querySelector('.mobile-nav-toggle').setAttribute('aria-expanded', 'false');
-  }));
-  document.querySelectorAll('.hub-course-menu-toggle').forEach(button => button.addEventListener('click', () => {
-    const courseList = button.nextElementSibling;
-    const isOpen = courseList.classList.toggle('is-open');
-    button.setAttribute('aria-expanded', isOpen);
-  }));
-  document.querySelectorAll('.hub-desktop-nav-toggle').forEach(button => button.addEventListener('click', () => {
-    const layout = button.closest('.hub-page').querySelector('.hub-layout');
-    const isCollapsed = layout.classList.toggle('sidebar-collapsed');
-    button.setAttribute('aria-expanded', !isCollapsed);
+    const toggle = document.querySelector('.mobile-nav-toggle');
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
   }));
   document.addEventListener('click', event => {
-    document.querySelectorAll('details.hub-course-menu[open], details.course-hero-menu[open], details.hub-top-course-menu[open]').forEach(menu => {
+    document.querySelectorAll('details.hub-course-menu[open], details.course-hero-menu[open]').forEach(menu => {
       if (!menu.contains(event.target)) menu.removeAttribute('open');
     });
   });
-  const activeCourseNavigation = document.getElementById('active-course-navigation');
-  if (activeCourseNavigation) {
-    const courseList = activeCourseNavigation.closest('.hub-course-nav-list');
-    courseList.scrollTop = activeCourseNavigation.offsetTop - courseList.offsetTop;
-  }
 </script>

@@ -9,7 +9,10 @@
     <title>Upload Lecture | MetroClass</title>
 </head>
 <body class="hub-page d-flex flex-column">
-    <header class="hub-topbar d-flex align-items-center justify-content-between"><a href="{% url 'course_detail' course.id %}"><img src="{% static 'core/images/logo.png' %}" alt="MetroClass logo" class="hub-logo"></a><a href="{% url 'course_detail' course.id %}" class="btn btn-sm btn-outline-secondary">Back to Course</a></header>
-    <main class="container py-5"><div class="mx-auto hub-form-card"><p class="hub-eyebrow">{{ course.title }}</p><h1 class="hub-heading">Upload Lecture</h1><p class="hub-subtitle">Upload a file, add a Google Drive/website link, or add both.</p><form method="post" enctype="multipart/form-data" class="mt-4">{% csrf_token %}{% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}{% for field in form %}<div class="mb-3"><label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>{% endfor %}<button type="submit" class="btn hub-primary-button">Add Lecture</button><a href="{% url 'course_detail' course.id %}" class="btn btn-outline-secondary ms-2">Cancel</a></form></div></main>
+    {% include "courses/_hub_topbar.html" %}
+    <div class="hub-layout flex-grow-1">
+        {% include "courses/_hub_sidebar.html" %}
+        <main class="hub-main"><div class="dashboard-content-wrap"><div class="mx-auto hub-form-card"><p class="hub-eyebrow">{{ course.title }}</p><h1 class="hub-heading">Upload Lecture</h1><p class="hub-subtitle">Upload a file, add a Google Drive/website link, or add both.</p><form method="post" enctype="multipart/form-data" class="mt-4">{% csrf_token %}{% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}{% for field in form %}<div class="mb-3"><label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>{% endfor %}<button type="submit" class="btn hub-primary-button">Add Lecture</button><a href="{% url 'course_detail' course.id %}" class="btn btn-outline-secondary ms-2">Cancel</a></form></div></div></main>
+    </div>
 </body>
 </html>

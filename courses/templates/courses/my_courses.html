@@ -5,7 +5,7 @@
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
-  <title>My Courses | MetroClass</title>
+  <title>{% if user.role == "teacher" %}My Courses{% else %}All Courses{% endif %} | MetroClass</title>
 </head>
 <body class="hub-page d-flex flex-column">
   {% include "courses/_hub_topbar.html" %}
@@ -13,27 +13,230 @@
     {% include "courses/_hub_sidebar.html" %}
     <main class="hub-main">
       {% if messages %}{% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %}">{{ message }}</div>{% endfor %}{% endif %}
-      <div class="d-flex justify-content-between align-items-start gap-3 mb-4">
-        <div><p class="hub-eyebrow">COURSE DIRECTORY</p><h1 class="hub-heading">My Courses</h1><p class="hub-subtitle mb-0">{% if user.role == "teacher" %}Organize your courses by batches, sections, semesters, or your own groups.{% else %}Your active MetroClass course spaces.{% endif %}</p></div>
-        <div class="d-flex gap-2 flex-wrap justify-content-end">{% if user.role == "teacher" %}<a href="{% url 'manage_course_groups' %}" class="btn btn-outline-secondary">Manage Groups</a><a href="{% url 'create_course' %}" class="btn hub-primary-button">+ Create Course</a>{% else %}<a href="{% url 'join_course' %}" class="btn hub-primary-button">+ Join Course</a>{% endif %}</div>
+      <div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
+        <div>
+          <p class="hub-eyebrow">COURSE DIRECTORY</p>
+          <h1 class="hub-heading">{% if user.role == "teacher" %}My Courses{% else %}All Courses{% endif %}</h1>
+          <p class="hub-subtitle mb-0">
+            {% if user.role == "teacher" %}Organize your courses by batches, sections, semesters, or your own groups.{% else %}Every course from your first semester to your current semester.{% endif %}
+          </p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap justify-content-end">
+          {% if user.role == "teacher" %}
+            <a href="{% url 'manage_course_groups' %}" class="btn btn-outline-secondary">Manage Groups</a>
+            <a href="{% url 'create_course' %}" class="btn hub-primary-button">+ Create Course</a>
+          {% else %}
+            <a href="{% url 'student_results' %}" class="btn btn-outline-secondary">Results &amp; CGPA</a>
+            <a href="{% url 'join_course' %}" class="btn hub-primary-button">+ Join Course</a>
+          {% endif %}
+        </div>
       </div>
 
       {% if user.role == "teacher" %}
-        {% for item in grouped_courses %}
-          <section class="course-group-section">
-            <div class="course-group-heading"><div><h2>{{ item.group.name }}</h2><p>{{ item.courses|length }} course{{ item.courses|length|pluralize }}</p></div><a href="{% url 'edit_course_group' item.group.id %}" class="btn btn-sm btn-outline-secondary">Edit Group</a></div>
-            <div class="row g-4">{% for course in item.courses %}{% include "courses/_teacher_course_card.html" with course=course %}{% endfor %}</div>
-          </section>
-        {% endfor %}
-        {% if ungrouped_courses %}
-          <section class="course-group-section"><div class="course-group-heading"><div><h2>No Group</h2><p>{{ ungrouped_courses|length }} course{{ ungrouped_courses|length|pluralize }}</p></div></div><div class="row g-4">{% for course in ungrouped_courses %}{% include "courses/_teacher_course_card.html" with course=course %}{% endfor %}</div></section>
+        {% if courses %}
+          <div class="mc-course-filter-bar mb-4">
+            <div class="mc-sem-tabs" role="tablist" aria-label="Filter teacher courses">
+              <button type="button" class="mc-sem-tab active" data-tfilter="active">
+                All Courses <span class="mc-sem-count">{{ teacher_active_count }}</span>
+              </button>
+              <button type="button" class="mc-sem-tab" data-tfilter="completed">
+                Completed Courses <span class="mc-sem-count">{{ teacher_completed_count }}</span>
+              </button>
+            </div>
+            <input type="search" class="mc-course-search" id="mcTeacherSearch" placeholder="Search course, code, or semester...">
+          </div>
+
+          <div id="mcTeacherGroups">
+            {% for item in grouped_courses %}
+              <section class="course-group-section mc-teacher-group">
+                <div class="course-group-heading"><div><h2>{{ item.group.name }}</h2><p class="mc-group-count">{{ item.courses|length }} course{{ item.courses|length|pluralize }}</p></div><a href="{% url 'edit_course_group' item.group.id %}" class="btn btn-sm btn-outline-secondary">Edit Group</a></div>
+                <div class="row g-4">{% for course in item.courses %}{% include "courses/_teacher_course_card.html" with course=course %}{% endfor %}</div>
+              </section>
+            {% endfor %}
+            {% if ungrouped_courses %}
+              <section class="course-group-section mc-teacher-group"><div class="course-group-heading"><div><h2>No Group</h2><p class="mc-group-count">{{ ungrouped_courses|length }} course{{ ungrouped_courses|length|pluralize }}</p></div></div><div class="row g-4">{% for course in ungrouped_courses %}{% include "courses/_teacher_course_card.html" with course=course %}{% endfor %}</div></section>
+            {% endif %}
+          </div>
+          <div class="hub-summary-card text-center py-4" id="mcTeacherEmpty" hidden>No courses match your filter.</div>
+        {% else %}
+          <div class="hub-summary-card">You have not created any courses yet. Use <strong>Create Course</strong> to begin.</div>
         {% endif %}
-        {% if not courses %}<div class="hub-summary-card">You have not created any courses yet. Use <strong>Create Course</strong> to begin.</div>{% endif %}
       {% else %}
-        <div class="row g-4">{% for course in courses %}<div class="col-md-6 col-xl-4"><article class="hub-course-card course-accent h-100 d-flex flex-column" style="--course-accent: {{ course.accent_color }};"><div class="hub-course-banner"><h3>{{ course.title }}</h3><p>{{ course.teacher.display_name }}</p></div><details class="hub-course-menu"><summary aria-label="Course options">&#8942;</summary><div class="hub-course-menu-list"><a href="{% url 'course_detail' course.id %}">Open Course</a><form action="{% url 'leave_course' course.id %}" method="post" onsubmit="return confirm('Leave this course?');">{% csrf_token %}<button type="submit" class="hub-danger">Leave Course</button></form></div></details><div class="hub-course-body d-flex flex-column flex-grow-1"><p class="hub-course-meta">Joined MetroClass course</p><a href="{% url 'course_detail' course.id %}" class="btn btn-outline-secondary mt-auto">Open Course</a></div></article></div>{% empty %}<div class="col-12"><div class="hub-summary-card">No courses found yet.</div></div>{% endfor %}</div>
+        {% if student_semesters %}
+          <div class="mc-course-filter-bar mb-4">
+            <div class="mc-sem-tabs" role="tablist" aria-label="Filter courses by semester">
+              <button type="button" class="mc-sem-tab active" data-sem-filter="all">
+                All <span class="mc-sem-count">{{ student_total_courses }}</span>
+              </button>
+              {% for tab in student_semester_tabs %}
+                <button type="button" class="mc-sem-tab" data-sem-filter="{{ tab.code }}">
+                  {{ tab.label }} <span class="mc-sem-count">{{ tab.count }}</span>
+                </button>
+              {% endfor %}
+            </div>
+            <input type="search" class="mc-course-search" id="mcCourseSearch" placeholder="Search course or code...">
+          </div>
+
+          <div id="mcStudentSemesters">
+            {% for sem in student_semesters %}
+              <section class="mc-sem-section" data-sem="{{ sem.code }}">
+                <div class="mc-sem-section-head">
+                  <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h2 class="mb-0">{{ sem.label }}</h2>
+                    {% if sem.sgpa is not None %}
+                      <span class="mc-pill mc-pill-green">SGPA {{ sem.sgpa }}</span>
+                    {% else %}
+                      <span class="mc-pill mc-pill-info">Running</span>
+                    {% endif %}
+                  </div>
+                  <small class="mc-muted">{{ sem.entries|length }} course{{ sem.entries|length|pluralize }} &middot; {{ sem.semester_credits|floatformat:1 }} Cr</small>
+                </div>
+
+                <div class="mc-course-grid-v2">
+                  {% for entry in sem.entries %}
+                    <article class="mc-course-card-v2" data-search="{{ entry.course.title|lower }} {{ entry.subject_code|lower }} {{ entry.course.teacher.display_name|lower }}">
+                      <div class="mc-course-banner-v2" style="background: linear-gradient(135deg, {{ entry.course.accent_color }}, #1b2a6b);">
+                        <div class="mc-banner-top">
+                          {% if entry.subject_code %}<span class="mc-code-chip">{{ entry.subject_code }}</span>{% else %}<span class="mc-code-chip">COURSE</span>{% endif %}
+                          <span class="mc-sem-chip">Sem {{ sem.short_label }}</span>
+                        </div>
+                        <details class="hub-course-menu">
+                          <summary aria-label="Course options">&#8942;</summary>
+                          <div class="hub-course-menu-list">
+                            <a href="{% url 'course_detail' entry.course.id %}">Open Course</a>
+                            <a href="{% url 'course_detail' entry.course.id %}?tab=marks">View Marks</a>
+                            {% if not entry.is_confirmed and not entry.course.is_archived %}
+                              <form action="{% url 'leave_course' entry.course.id %}" method="post" onsubmit="return confirm('Leave this course?');">{% csrf_token %}<button type="submit" class="hub-danger">Leave Course</button></form>
+                            {% endif %}
+                          </div>
+                        </details>
+                        <div class="mc-banner-copy">
+                          <h3>{{ entry.course.title }}</h3>
+                          <p>{{ entry.course.teacher.display_name }}</p>
+                        </div>
+                      </div>
+                      <div class="mc-course-body-v2">
+                        <div class="mc-course-meta-row">
+                          <span>{% if entry.course.group %}{{ entry.course.group.name }} &middot; {% endif %}<strong>{{ entry.credits|floatformat:1 }} Cr</strong></span>
+                          {% if entry.retaken_in %}
+                            <span class="mc-pill mc-pill-red">{{ entry.summary.letter_grade|default:"F" }} &middot; Retaken in {{ entry.retaken_in }}</span>
+                          {% elif entry.is_retake and not entry.summary.is_final_ready %}
+                            <span class="mc-pill mc-pill-orange">Retake</span>
+                          {% elif entry.summary.letter_grade %}
+                            {% if entry.summary.fail_reason %}
+                              <span class="mc-pill mc-pill-red" title="{{ entry.summary.fail_reason }}">F (0.00)</span>
+                            {% else %}
+                              <span class="mc-pill mc-pill-green">{{ entry.summary.letter_grade }} ({{ entry.summary.gpa }}){% if entry.is_retake %} &middot; Retake{% endif %}</span>
+                            {% endif %}
+                          {% else %}
+                            <span class="mc-pill mc-pill-info">Running</span>
+                          {% endif %}
+                        </div>
+                        <div class="mc-course-info-line">
+                          {% if entry.summary.is_final_ready %}
+                            Completed &middot; Final published
+                          {% elif entry.published_count > 0 %}
+                            {{ entry.published_count }} mark{{ entry.published_count|pluralize }} published
+                          {% else %}
+                            No published marks yet
+                          {% endif %}
+                        </div>
+                        <div class="mc-course-card-actions">
+                          <a href="{% url 'course_detail' entry.course.id %}" class="btn btn-sm btn-outline-secondary">Open Course</a>
+                          <a href="{% url 'course_detail' entry.course.id %}?tab=marks" class="btn btn-sm btn-outline-secondary">Marks</a>
+                        </div>
+                      </div>
+                    </article>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endfor %}
+          </div>
+          <div class="hub-summary-card text-center py-4" id="mcStudentCoursesEmpty" hidden>No courses match your filter.</div>
+        {% else %}
+          <div class="hub-summary-card text-center py-5">
+            <h2 class="h5 mb-2">No courses yet</h2>
+            <p class="mc-muted mb-3">Ask your teacher for a course code to join your first course.</p>
+            <a href="{% url 'join_course' %}" class="btn hub-primary-button">+ Join Course</a>
+          </div>
+        {% endif %}
       {% endif %}
     </main>
   </div>
   <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+
+  {% if user.role != "teacher" and student_semesters %}
+    <script>
+      (function () {
+        const tabs = document.querySelectorAll('.mc-sem-tab');
+        const sections = document.querySelectorAll('.mc-sem-section');
+        const search = document.getElementById('mcCourseSearch');
+        const empty = document.getElementById('mcStudentCoursesEmpty');
+        let activeSem = 'all';
+
+        function applyFilter() {
+          const q = (search ? search.value : '').trim().toLowerCase();
+          let anyVisible = false;
+          sections.forEach(sec => {
+            const semMatch = activeSem === 'all' || sec.dataset.sem === activeSem;
+            let cardCount = 0;
+            sec.querySelectorAll('.mc-course-card-v2').forEach(card => {
+              const hit = !q || (card.dataset.search || '').includes(q);
+              card.hidden = !(semMatch && hit);
+              if (!card.hidden) cardCount += 1;
+            });
+            sec.hidden = !semMatch || cardCount === 0;
+            if (!sec.hidden) anyVisible = true;
+          });
+          if (empty) empty.hidden = anyVisible;
+        }
+
+        tabs.forEach(tab => tab.addEventListener('click', () => {
+          activeSem = tab.dataset.semFilter;
+          tabs.forEach(t => t.classList.toggle('active', t === tab));
+          applyFilter();
+        }));
+        if (search) search.addEventListener('input', applyFilter);
+      })();
+    </script>
+  {% endif %}
+  {% if user.role == "teacher" and courses %}
+    <script>
+      (function () {
+        const tabs = document.querySelectorAll('[data-tfilter]');
+        const groups = document.querySelectorAll('.mc-teacher-group');
+        const search = document.getElementById('mcTeacherSearch');
+        const empty = document.getElementById('mcTeacherEmpty');
+        let mode = 'active';
+
+        function applyTeacherFilter() {
+          const q = (search ? search.value : '').trim().toLowerCase();
+          let anyGroup = false;
+          groups.forEach(group => {
+            let visible = 0;
+            group.querySelectorAll('.mc-teacher-card-col').forEach(col => {
+              const statusOk = col.dataset.status === mode;
+              const searchOk = !q || (col.dataset.search || '').includes(q);
+              col.hidden = !(statusOk && searchOk);
+              if (!col.hidden) visible += 1;
+            });
+            group.hidden = visible === 0;
+            const counter = group.querySelector('.mc-group-count');
+            if (counter) counter.textContent = `${visible} course${visible === 1 ? '' : 's'}`;
+            if (!group.hidden) anyGroup = true;
+          });
+          if (empty) empty.hidden = anyGroup;
+        }
+
+        tabs.forEach(tab => tab.addEventListener('click', () => {
+          mode = tab.dataset.tfilter;
+          tabs.forEach(t => t.classList.toggle('active', t === tab));
+          applyTeacherFilter();
+        }));
+        if (search) search.addEventListener('input', applyTeacherFilter);
+        applyTeacherFilter();
+      })();
+    </script>
+  {% endif %}
 </body>
 </html>

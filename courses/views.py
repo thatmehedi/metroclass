@@ -1,7 +1,10 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from .forms import (
     AnnouncementForm,
@@ -100,8 +103,9 @@ def manage_course_groups(request):
             group = form.save(commit=False)
             group.teacher = request.user
             try:
-                group.save()
-            except Exception:
+                with transaction.atomic():
+                    group.save()
+            except IntegrityError:
                 form.add_error("name", "You already have a group with this name.")
             else:
                 messages.success(request, f"{group.name} was created successfully.")
@@ -115,16 +119,21 @@ def manage_course_groups(request):
 
 @login_required
 def edit_course_group(request, group_id):
-    group = get_object_or_404(CourseGroup, id=group_id, teacher=request.user)
     if request.user.role != "teacher":
         messages.error(request, "Only teachers can edit course groups.")
         return redirect("my_courses")
+    group = get_object_or_404(CourseGroup, id=group_id, teacher=request.user)
     if request.method == "POST":
         form = CourseGroupForm(request.POST, instance=group)
         if form.is_valid():
-            form.save()
-            messages.success(request, "Course group was updated successfully.")
-            return redirect("manage_course_groups")
+            try:
+                with transaction.atomic():
+                    form.save()
+            except IntegrityError:
+                form.add_error("name", "You already have a group with this name.")
+            else:
+                messages.success(request, "Course group was updated successfully.")
+                return redirect("manage_course_groups")
     else:
         form = CourseGroupForm(instance=group)
     return render(request, "courses/edit_course_group.html", {"form": form, "group": group, "active_nav": "courses"})
@@ -132,10 +141,10 @@ def edit_course_group(request, group_id):
 
 @login_required
 def delete_course_group(request, group_id):
-    group = get_object_or_404(CourseGroup, id=group_id, teacher=request.user)
     if request.user.role != "teacher":
         messages.error(request, "Only teachers can delete course groups.")
         return redirect("my_courses")
+    group = get_object_or_404(CourseGroup, id=group_id, teacher=request.user)
     if request.method == "POST":
         group_name = group.name
         group.delete()
@@ -161,15 +170,25 @@ def join_course(request):
             if course is None:
                 form.add_error("course_code", "No course was found with this code.")
             else:
+                retake_sem = form.cleaned_data.get("retake_semester", "")
                 enrollment, created = Enrollment.objects.get_or_create(
                     course=course,
                     student=request.user,
+                    defaults={"retake_semester": retake_sem},
                 )
 
                 if created:
                     messages.success(request, f"You joined {course.title} successfully.")
                 else:
-                    messages.info(request, f"You already joined {course.title}.")
+                    if retake_sem and enrollment.retake_semester != retake_sem:
+                        enrollment.retake_semester = retake_sem
+                        enrollment.save(update_fields=["retake_semester"])
+                        messages.success(
+                            request,
+                            f"Updated {course.title} to semester {retake_sem}.",
+                        )
+                    else:
+                        messages.info(request, f"You already joined {course.title}.")
 
                 return redirect("my_courses")
     else:
@@ -199,19 +218,35 @@ def course_detail(request, course_id):
     if request.user.role == "student":
         assignments = add_student_submission_status(assignments, request.user)
     materials = course.study_materials.select_related("uploaded_by")
-    enrollments = course.enrollments.select_related("student")
-    return render(
-        request,
-        "courses/course_detail.html",
-        {
-            "course": course,
-            "announcements": announcements,
-            "assignments": assignments,
-            "materials": materials,
-            "enrollments": enrollments,
-            "active_course_id": course.id,
-        },
+    enrollments = list(
+        course.enrollments.select_related("student").order_by(
+            "student__student_id", "student__username"
+        )
     )
+    student_enrollment = (
+        next((e for e in enrollments if e.student_id == request.user.id), None)
+        if request.user.role == "student"
+        else None
+    )
+    confirmed_count = sum(1 for e in enrollments if e.is_confirmed)
+    pending_confirm_count = len(enrollments) - confirmed_count
+
+    from gradebook.views import build_course_marks_context
+
+    context = {
+        "course": course,
+        "announcements": announcements,
+        "assignments": assignments,
+        "materials": materials,
+        "enrollments": enrollments,
+        "student_enrollment": student_enrollment,
+        "confirmed_count": confirmed_count,
+        "pending_confirm_count": pending_confirm_count,
+        "active_course_id": course.id,
+        "active_tab": request.GET.get("tab", "stream"),
+    }
+    context.update(build_course_marks_context(course, request.user))
+    return render(request, "courses/course_detail.html", context)
 
 
 @login_required
@@ -220,6 +255,9 @@ def create_material(request, course_id):
 
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
         messages.error(request, "Only this course's teacher can upload lectures.")
+        return redirect("course_detail", course_id=course.id)
+    if course.is_archived:
+        messages.error(request, "Restore this course before adding lectures.")
         return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
@@ -245,6 +283,9 @@ def edit_material(request, material_id):
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
         messages.error(request, "Only this course's teacher can edit lectures.")
         return redirect("dashboard")
+    if course.is_archived:
+        messages.error(request, "Restore this course before editing lectures.")
+        return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
         form = StudyMaterialForm(request.POST, request.FILES, instance=material)
@@ -266,6 +307,9 @@ def delete_material(request, material_id):
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
         messages.error(request, "Only this course's teacher can delete lectures.")
         return redirect("dashboard")
+    if course.is_archived:
+        messages.error(request, "Restore this course before deleting lectures.")
+        return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
         material.delete()
@@ -280,6 +324,9 @@ def create_announcement(request, course_id):
 
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
         messages.error(request, "Only this course's teacher can post announcements.")
+        return redirect("course_detail", course_id=course.id)
+    if course.is_archived:
+        messages.error(request, "Restore this course before posting announcements.")
         return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
@@ -342,6 +389,9 @@ def edit_announcement(request, announcement_id):
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
         messages.error(request, "Only this course's teacher can edit announcements.")
         return redirect("dashboard")
+    if course.is_archived:
+        messages.error(request, "Restore this course before editing announcements.")
+        return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
         form = AnnouncementForm(request.POST, instance=announcement)
@@ -368,6 +418,9 @@ def delete_announcement(request, announcement_id):
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
         messages.error(request, "Only this course's teacher can delete announcements.")
         return redirect("dashboard")
+    if course.is_archived:
+        messages.error(request, "Restore this course before deleting announcements.")
+        return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
         announcement.delete()
@@ -378,22 +431,50 @@ def delete_announcement(request, announcement_id):
 
 @login_required
 def my_courses(request):
+    student_semesters = []
+    student_semester_tabs = []
+    student_total_courses = 0
+
+    teacher_active_count = 0
+    teacher_completed_count = 0
+    teacher_total_count = 0
+
     if request.user.role == "teacher":
-        courses = request.user.created_courses.filter(is_archived=False).select_related("group").order_by("-created_at")
-        course_groups = request.user.course_groups.prefetch_related("courses").all()
+        courses = list(
+            request.user.created_courses.select_related("group").order_by(
+                "is_archived", "-created_at"
+            )
+        )
+        teacher_active_count = sum(1 for c in courses if not c.is_archived)
+        teacher_completed_count = sum(1 for c in courses if c.is_archived)
+        teacher_total_count = len(courses)
+        course_groups = request.user.course_groups.all()
         grouped_courses = [
             {
                 "group": group,
                 "courses": [course for course in courses if course.group_id == group.id],
+                "active_count": sum(
+                    1 for c in courses if c.group_id == group.id and not c.is_archived
+                ),
+                "completed_count": sum(
+                    1 for c in courses if c.group_id == group.id and c.is_archived
+                ),
             }
             for group in course_groups
         ]
         grouped_courses = [item for item in grouped_courses if item["courses"]]
         ungrouped_courses = [course for course in courses if course.group_id is None]
     else:
-        courses = Course.objects.filter(enrollments__student=request.user, is_archived=False).select_related(
-            "teacher"
-        ).order_by("-created_at")
+        from gradebook.grading import build_student_transcript
+
+        transcript = build_student_transcript(request.user, retake_policy="best")
+        student_semesters = list(reversed(transcript["semesters"]))
+        student_semester_tabs = [
+            {"code": sem["code"], "label": sem["short_label"], "count": len(sem["entries"])}
+            for sem in transcript["semesters"]
+        ]
+        student_total_courses = transcript["total_courses"]
+        courses = []
         grouped_courses = []
         ungrouped_courses = []
 
@@ -404,6 +485,12 @@ def my_courses(request):
             "courses": courses,
             "grouped_courses": grouped_courses,
             "ungrouped_courses": ungrouped_courses,
+            "student_semesters": student_semesters,
+            "student_semester_tabs": student_semester_tabs,
+            "student_total_courses": student_total_courses,
+            "teacher_active_count": teacher_active_count,
+            "teacher_completed_count": teacher_completed_count,
+            "teacher_total_count": teacher_total_count,
             "active_nav": "courses",
         },
     )
@@ -415,6 +502,9 @@ def create_assignment(request, course_id):
 
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
         messages.error(request, "Only this course's teacher can create assignments.")
+        return redirect("course_detail", course_id=course.id)
+    if course.is_archived:
+        messages.error(request, "Restore this course before creating assignments.")
         return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
@@ -477,6 +567,9 @@ def edit_assignment(request, assignment_id):
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
         messages.error(request, "Only this course's teacher can edit assignments.")
         return redirect("dashboard")
+    if course.is_archived:
+        messages.error(request, "Restore this course before editing assignments.")
+        return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
         form = AssignmentForm(request.POST, request.FILES, instance=assignment)
@@ -503,6 +596,9 @@ def delete_assignment(request, assignment_id):
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
         messages.error(request, "Only this course's teacher can delete assignments.")
         return redirect("dashboard")
+    if course.is_archived:
+        messages.error(request, "Restore this course before deleting assignments.")
+        return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
         assignment.delete()
@@ -553,6 +649,10 @@ def submit_assignment(request, assignment_id):
     assignment = get_object_or_404(Assignment, id=assignment_id)
     course = assignment.course
 
+    if course.is_archived:
+        messages.error(request, "This course is completed. Submissions are closed.")
+        return redirect("assignment_detail", assignment_id=assignment.id)
+
     if request.user.role != "student" or not Enrollment.objects.filter(
         course=course,
         student=request.user,
@@ -591,6 +691,9 @@ def delete_submission(request, assignment_id):
 
     if request.user.role != "student":
         messages.error(request, "Only students can delete their own submissions.")
+        return redirect("assignment_detail", assignment_id=assignment.id)
+    if assignment.course.is_archived:
+        messages.error(request, "This course is completed. Submissions cannot be removed.")
         return redirect("assignment_detail", assignment_id=assignment.id)
 
     submission = get_object_or_404(
@@ -669,6 +772,12 @@ def delete_course(request, course_id):
         return redirect("dashboard")
 
     if request.method == "POST":
+        if course.is_archived or course.enrollments.filter(is_confirmed=True).exists():
+            messages.error(
+                request,
+                "This course cannot be deleted because it is completed or has confirmed students.",
+            )
+            return redirect("course_detail", course_id=course.id)
         course_title = course.title
         course.delete()
         messages.success(request, f"{course_title} was deleted successfully.")
@@ -686,7 +795,24 @@ def archive_course(request, course_id):
     if request.method == "POST":
         course.is_archived = True
         course.save(update_fields=["is_archived"])
-        messages.success(request, f"{course.title} was archived successfully.")
+        pending_count = course.enrollments.filter(is_confirmed=False).count()
+        final_published = course.assessment_components.filter(
+            category="final", is_published=True
+        ).exists()
+        warnings = []
+        if pending_count:
+            warnings.append(f"{pending_count} student(s) still Pending in People")
+        if not final_published:
+            warnings.append("Final Exam marks are not published yet")
+        if warnings:
+            messages.warning(
+                request,
+                f"{course.title} moved to Completed Courses. Note: "
+                + "; ".join(warnings)
+                + ".",
+            )
+        else:
+            messages.success(request, f"{course.title} moved to Completed Courses.")
     return redirect("my_courses")
 
 
@@ -700,7 +826,7 @@ def restore_course(request, course_id):
         course.is_archived = False
         course.save(update_fields=["is_archived"])
         messages.success(request, f"{course.title} was restored successfully.")
-    return redirect("archived_courses")
+    return redirect("my_courses")
 
 
 @login_required
@@ -720,12 +846,82 @@ def leave_course(request, course_id):
         messages.error(request, "You are not enrolled in this course.")
         return redirect("dashboard")
 
+    if course.is_archived:
+        messages.error(request, "Completed courses cannot be left so your academic record stays intact.")
+        return redirect("course_detail", course_id=course.id)
+
+    if enrollment.is_confirmed:
+        messages.error(
+            request,
+            "Your enrollment is confirmed by your teacher and cannot be left.",
+        )
+        return redirect("course_detail", course_id=course.id)
+
     if request.method == "POST":
         enrollment.delete()
         messages.success(request, f"You left {course.title} successfully.")
         return redirect("my_courses")
 
     return redirect("course_detail", course_id=course.id)
+
+
+@login_required
+@require_POST
+def confirm_all_enrollments(request, course_id):
+    course = get_object_or_404(Course, id=course_id)
+    if request.user.role != "teacher" or course.teacher_id != request.user.id:
+        messages.error(request, "Only this course's teacher can confirm students.")
+        return redirect("dashboard")
+
+    updated = Enrollment.objects.filter(course=course, is_confirmed=False).update(
+        is_confirmed=True
+    )
+    if updated:
+        messages.success(request, f"Confirmed {updated} student(s) in {course.title}.")
+    else:
+        messages.info(request, "All enrolled students are already confirmed.")
+    return redirect(f"{reverse('course_detail', args=[course.id])}?tab=people")
+
+
+@login_required
+@require_POST
+def toggle_enrollment_confirm(request, enrollment_id):
+    enrollment = get_object_or_404(
+        Enrollment.objects.select_related("course", "student"), id=enrollment_id
+    )
+    course = enrollment.course
+    if request.user.role != "teacher" or course.teacher_id != request.user.id:
+        messages.error(request, "Only this course's teacher can update enrollment status.")
+        return redirect("dashboard")
+
+    enrollment.is_confirmed = not enrollment.is_confirmed
+    enrollment.save(update_fields=["is_confirmed"])
+    if enrollment.is_confirmed:
+        messages.success(request, f"{enrollment.student.display_name} is now confirmed.")
+    else:
+        messages.info(request, f"{enrollment.student.display_name} is now pending.")
+    return redirect(f"{reverse('course_detail', args=[course.id])}?tab=people")
+
+
+@login_required
+@require_POST
+def remove_enrollment(request, enrollment_id):
+    enrollment = get_object_or_404(
+        Enrollment.objects.select_related("course", "student"), id=enrollment_id
+    )
+    course = enrollment.course
+    if request.user.role != "teacher" or course.teacher_id != request.user.id:
+        messages.error(request, "Only this course's teacher can remove students.")
+        return redirect("dashboard")
+
+    if enrollment.is_confirmed:
+        messages.error(request, "Unconfirm this student first before removing them.")
+        return redirect(f"{reverse('course_detail', args=[course.id])}?tab=people")
+
+    name = enrollment.student.display_name
+    enrollment.delete()
+    messages.success(request, f"Removed {name} from {course.title}.")
+    return redirect(f"{reverse('course_detail', args=[course.id])}?tab=people")
 
 
 @login_required
@@ -767,23 +963,6 @@ def to_review(request):
 
 
 @login_required
-def course_materials(request):
-    if request.user.role != "teacher":
-        messages.error(request, "This page is for teachers only.")
-        return redirect("dashboard")
-
-    materials = StudyMaterial.objects.filter(
-        course__teacher=request.user,
-        course__is_archived=False,
-    ).select_related("course", "uploaded_by")
-    return render(
-        request,
-        "courses/course_materials.html",
-        {"materials": materials, "active_nav": "materials"},
-    )
-
-
-@login_required
 def deadlines(request):
     if request.user.role == "teacher":
         assignments = Assignment.objects.filter(
@@ -802,7 +981,8 @@ def deadlines(request):
 
     today = timezone.localdate()
     for assignment in assignments:
-        assignment.days_left = max((assignment.due_date.date() - today).days, 0)
+        local_due_date = timezone.localtime(assignment.due_date).date()
+        assignment.days_left = max((local_due_date - today).days, 0)
 
     return render(
         request,
@@ -813,10 +993,9 @@ def deadlines(request):
 
 @login_required
 def archived_courses(request):
-    if request.user.role == "teacher":
-        courses = request.user.created_courses.filter(is_archived=True).order_by("-created_at")
-    else:
-        courses = Course.objects.filter(enrollments__student=request.user, is_archived=True).select_related("teacher").order_by("-created_at")
+    if request.user.role != "teacher":
+        return redirect("my_courses")
+    courses = request.user.created_courses.filter(is_archived=True).order_by("-created_at")
     return render(
         request,
         "courses/archived_courses.html",

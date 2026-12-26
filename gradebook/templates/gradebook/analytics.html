@@ -1,0 +1,264 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>Analytics Dashboard | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        <header class="overview-header">
+          <div>
+            <p class="hub-eyebrow">{% if is_teacher %}TEACHER INSIGHTS{% else %}STUDENT INSIGHTS{% endif %}</p>
+            <h1 class="hub-heading">Analytics Dashboard</h1>
+            <p class="hub-subtitle mb-0">
+              {% if is_teacher %}
+                Live per-course submission progress (graded vs pending) and class grade distribution.
+              {% else %}
+                Track your active assignment progress, published marks, and cumulative CGPA.
+              {% endif %}
+            </p>
+          </div>
+          <div class="overview-header-actions">
+            {% if not is_teacher %}
+              <a href="{% url 'student_results' %}" class="btn btn-outline-secondary">Results &amp; CGPA</a>
+            {% endif %}
+            <a href="{% url 'my_courses' %}" class="btn hub-primary-button">Open Courses</a>
+          </div>
+        </header>
+
+        <section class="mc-kpi-grid mb-4">
+          <article class="hub-summary-card">
+            <p class="mc-kpi-label">{% if is_teacher %}Active Courses{% else %}Cumulative CGPA{% endif %}</p>
+            <div class="mc-kpi-value mc-text-brand">
+              {% if is_teacher %}{{ course_count }}{% elif cgpa is not None %}{{ cgpa }}{% else %}&mdash;{% endif %}
+            </div>
+            <p class="mc-kpi-sub">{% if is_teacher %}{{ total_assignments }} assignment{{ total_assignments|pluralize }}{% else %}All completed semesters (4.00 scale){% endif %}</p>
+          </article>
+          <article class="hub-summary-card">
+            <p class="mc-kpi-label">Graded</p>
+            <div class="mc-kpi-value mc-text-green">{{ total_graded }}</div>
+            <p class="mc-kpi-sub">Submissions with marks</p>
+          </article>
+          <article class="hub-summary-card">
+            <p class="mc-kpi-label">Pending Review</p>
+            <div class="mc-kpi-value mc-text-orange">{{ total_pending }}</div>
+            <p class="mc-kpi-sub">Submitted, waiting for marks</p>
+          </article>
+          <article class="hub-summary-card">
+            <p class="mc-kpi-label">{% if is_teacher %}Completion Rate{% else %}Submission Progress{% endif %}</p>
+            <div class="mc-kpi-value">{{ overall_progress_pct }}%</div>
+            <p class="mc-kpi-sub">{% if overall_avg_score is not None %}Avg assignment score: {{ overall_avg_score }}{% else %}No graded assignments yet{% endif %}</p>
+          </article>
+        </section>
+
+        <section class="mc-split-grid-wide mb-4">
+          <article class="mc-panel">
+            <div class="mc-panel-head"><h2>Per-Course Submission Status</h2></div>
+            {% if courses %}
+              <div class="mc-chart-wrap"><canvas id="courseStatusChart"></canvas></div>
+            {% else %}
+              <p class="mc-muted mb-0">No active courses yet.</p>
+            {% endif %}
+          </article>
+
+          <article class="mc-panel">
+            <div class="mc-panel-head"><h2>Graded vs Pending Overview</h2></div>
+            {% if total_graded > 0 or total_pending > 0 or total_missing > 0 %}
+              <div class="mc-chart-wrap"><canvas id="statusDoughnutChart"></canvas></div>
+            {% else %}
+              <p class="mc-muted mb-0">No submissions or assignments yet.</p>
+            {% endif %}
+          </article>
+        </section>
+
+        <article class="mc-panel mb-4">
+          <div class="mc-panel-head">
+            <h2>{% if is_teacher %}Class Grade Distribution (A+ to F){% else %}My Published Marks (%) by Course{% endif %}</h2>
+          </div>
+          {% if is_teacher %}
+            {% if has_grades %}
+              <div class="mc-chart-wrap mc-chart-short"><canvas id="thirdAnalyticsChart"></canvas></div>
+            {% else %}
+              <p class="mc-muted mb-0">Enter Final Exam marks inside each course's <strong>Marks</strong> tab to see the class grade distribution chart.</p>
+            {% endif %}
+          {% else %}
+            {% if courses %}
+              <div class="mc-chart-wrap mc-chart-short"><canvas id="thirdAnalyticsChart"></canvas></div>
+            {% else %}
+              <p class="mc-muted mb-0">Join a course to see your marks chart.</p>
+            {% endif %}
+          {% endif %}
+        </article>
+
+        <article class="mc-panel">
+          <div class="mc-panel-head"><h2>Course-by-Course Breakdown</h2></div>
+          {% if courses %}
+            <div class="mc-table-wrap">
+              <table class="mc-table">
+                <thead>
+                  <tr>
+                    <th>Course</th>
+                    {% if is_teacher %}<th>Students</th>{% endif %}
+                    <th>Assignments</th>
+                    <th>Graded</th>
+                    <th>Pending</th>
+                    <th>Not Submitted</th>
+                    <th>Progress</th>
+                    <th>{% if is_teacher %}Avg Score{% else %}Grade{% endif %}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for course in courses %}
+                    <tr>
+                      <td>
+                        <span class="mc-dot" style="background:{{ course.accent_color }};"></span>
+                        <a href="{% url 'course_detail' course.id %}" class="mc-link"><strong>{{ course.title }}</strong></a>
+                      </td>
+                      {% if is_teacher %}<td>{{ course.student_count }}</td>{% endif %}
+                      <td>{{ course.assignment_count }}</td>
+                      <td><span class="mc-pill mc-pill-green">{{ course.graded_count }}</span></td>
+                      <td><span class="mc-pill mc-pill-orange">{{ course.pending_count }}</span></td>
+                      <td><span class="mc-pill mc-pill-red">{{ course.missing_count }}</span></td>
+                      <td>
+                        <div class="mc-progress-track"><div class="mc-progress-fill" style="width:{{ course.progress_pct }}%;background:{{ course.accent_color }};"></div></div>
+                        <small>{{ course.progress_pct }}%</small>
+                      </td>
+                      <td>
+                        {% if is_teacher %}
+                          {% if course.avg_score is not None %}{{ course.avg_score }}{% else %}&mdash;{% endif %}
+                        {% else %}
+                          {% if course.letter_grade %}
+                            {% if course.fail_reason %}
+                              <span class="mc-pill mc-pill-red" title="{{ course.fail_reason }}">F (0.00)</span>
+                            {% else %}
+                              <span class="mc-pill mc-pill-green">{{ course.letter_grade }} ({{ course.gpa }})</span>
+                            {% endif %}
+                          {% else %}<span class="mc-muted small">In progress</span>{% endif %}
+                        {% endif %}
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p class="mc-muted mb-0">No active courses found.</p>
+          {% endif %}
+        </article>
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+
+  {{ chart_data|json_script:"analytics-chart-data" }}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script>
+    const data = JSON.parse(document.getElementById("analytics-chart-data").textContent);
+    let charts = [];
+
+    function drawAnalyticsCharts() {
+      charts.forEach(c => c.destroy());
+      charts = [];
+      const cs = getComputedStyle(document.documentElement);
+      const textColor = cs.getPropertyValue("--mc-text-muted").trim() || "#6b7280";
+      const gridColor = cs.getPropertyValue("--mc-chart-grid").trim() || "rgba(15,23,42,0.06)";
+      const surface = cs.getPropertyValue("--mc-surface").trim() || "#ffffff";
+
+      const barEl = document.getElementById("courseStatusChart");
+      if (barEl && data.labels.length > 0) {
+        charts.push(new Chart(barEl, {
+          type: "bar",
+          data: {
+            labels: data.labels,
+            datasets: [
+              { label: "Graded", data: data.graded, backgroundColor: "#10b981", borderRadius: 6, maxBarThickness: 72 },
+              { label: "Pending Review", data: data.pending, backgroundColor: "#f59e0b", borderRadius: 6, maxBarThickness: 72 },
+              { label: "Not Submitted", data: data.missing, backgroundColor: "#f43f5e", borderRadius: 6, maxBarThickness: 72 },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: textColor } } },
+            scales: {
+              x: { stacked: true, ticks: { color: textColor }, grid: { display: false } },
+              y: { stacked: true, beginAtZero: true, ticks: { color: textColor, precision: 0 }, grid: { color: gridColor } },
+            },
+          },
+        }));
+      }
+
+      const dEl = document.getElementById("statusDoughnutChart");
+      if (dEl) {
+        charts.push(new Chart(dEl, {
+          type: "doughnut",
+          data: {
+            labels: ["Graded", "Pending Review", "Not Submitted"],
+            datasets: [{
+              data: [data.totals.graded, data.totals.pending, data.totals.missing],
+              backgroundColor: ["#10b981", "#f59e0b", "#f43f5e"],
+              borderColor: surface,
+              borderWidth: 3,
+            }],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: "65%",
+            plugins: { legend: { position: "bottom", labels: { color: textColor, padding: 14 } } },
+          },
+        }));
+      }
+
+      const tEl = document.getElementById("thirdAnalyticsChart");
+      if (tEl) {
+        if (data.isTeacher) {
+          charts.push(new Chart(tEl, {
+            type: "bar",
+            data: {
+              labels: data.gradeLabels,
+              datasets: [{ label: "Students", data: data.gradeValues, backgroundColor: "#1b2a6b", borderRadius: 6, maxBarThickness: 56 }],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                x: { ticks: { color: textColor }, grid: { display: false } },
+                y: { beginAtZero: true, ticks: { color: textColor, precision: 0 }, grid: { color: gridColor } },
+              },
+            },
+          }));
+        } else {
+          charts.push(new Chart(tEl, {
+            type: "bar",
+            data: {
+              labels: data.labels,
+              datasets: [{ label: "Published Marks (%)", data: data.studentMarksPct, backgroundColor: "#2563eb", borderRadius: 6, maxBarThickness: 72 }],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                x: { ticks: { color: textColor }, grid: { display: false } },
+                y: { beginAtZero: true, max: 100, ticks: { color: textColor }, grid: { color: gridColor } },
+              },
+            },
+          }));
+        }
+      }
+    }
+
+    drawAnalyticsCharts();
+    window.addEventListener("metro-theme-changed", drawAnalyticsCharts);
+  </script>
+</body>
+</html>

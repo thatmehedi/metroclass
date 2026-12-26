@@ -13,7 +13,6 @@ urlpatterns = [
     path("my/", views.my_courses, name="my_courses"),
     path("announcements/", views.all_announcements, name="all_announcements"),
     path("to-review/", views.to_review, name="to_review"),
-    path("materials/", views.course_materials, name="course_materials"),
     path("deadlines/", views.deadlines, name="deadlines"),
     path("archived/", views.archived_courses, name="archived_courses"),
     path("announcements/quick-create/", views.quick_announcement, name="quick_announcement"),
@@ -52,6 +51,21 @@ urlpatterns = [
         "<int:course_id>/leave/",
         views.leave_course,
         name="leave_course",
+    ),
+    path(
+        "<int:course_id>/people/confirm-all/",
+        views.confirm_all_enrollments,
+        name="confirm_all_enrollments",
+    ),
+    path(
+        "enrollments/<int:enrollment_id>/toggle-confirm/",
+        views.toggle_enrollment_confirm,
+        name="toggle_enrollment_confirm",
+    ),
+    path(
+        "enrollments/<int:enrollment_id>/remove/",
+        views.remove_enrollment,
+        name="remove_enrollment",
     ),
     path(
         "assignments/<int:assignment_id>/",

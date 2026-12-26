@@ -1,3 +1,4 @@
+from decimal import Decimal
 import random
 import string
 
@@ -39,6 +40,21 @@ class CourseGroup(models.Model):
 
 
 class Course(models.Model):
+    SEMESTER_CHOICES = [
+        ("1.1", "1.1 — Year 1, 1st Semester"),
+        ("1.2", "1.2 — Year 1, 2nd Semester"),
+        ("1.3", "1.3 — Year 1, 3rd Semester"),
+        ("2.1", "2.1 — Year 2, 1st Semester"),
+        ("2.2", "2.2 — Year 2, 2nd Semester"),
+        ("2.3", "2.3 — Year 2, 3rd Semester"),
+        ("3.1", "3.1 — Year 3, 1st Semester"),
+        ("3.2", "3.2 — Year 3, 2nd Semester"),
+        ("3.3", "3.3 — Year 3, 3rd Semester"),
+        ("4.1", "4.1 — Year 4, 1st Semester"),
+        ("4.2", "4.2 — Year 4, 2nd Semester"),
+        ("4.3", "4.3 — Year 4, 3rd Semester"),
+    ]
+
     teacher = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -70,8 +86,29 @@ class Course(models.Model):
             )
         ],
     )
+    credits = models.DecimalField(
+        max_digits=3,
+        decimal_places=1,
+        default=Decimal("3.0"),
+        validators=[MinValueValidator(Decimal("0.5"))],
+    )
+    subject_code = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+    )
+    semester = models.CharField(
+        max_length=5,
+        choices=SEMESTER_CHOICES,
+        blank=True,
+        default="",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     is_archived = models.BooleanField(default=False)
+
+    def save(self, *args, **kwargs):
+        self.subject_code = (self.subject_code or "").strip().upper()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.title
@@ -89,6 +126,13 @@ class Enrollment(models.Model):
         related_name="enrollments",
         limit_choices_to={"role": "student"},
     )
+    retake_semester = models.CharField(
+        max_length=5,
+        choices=Course.SEMESTER_CHOICES,
+        blank=True,
+        default="",
+    )
+    is_confirmed = models.BooleanField(default=False)
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -14,6 +14,9 @@ from .forms import UserLoginForm, UserProfileForm, UserRegistrationForm
 
 
 def register(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+
     if request.method == "POST":
         form = UserRegistrationForm(request.POST)
 
@@ -133,7 +136,9 @@ def dashboard(request):
         created_at__gte=timezone.now() - timedelta(days=14),
     ).select_related("course", "author").order_by("-created_at")[:3]
     finished_count = Submission.objects.filter(
-        student=request.user, graded_at__isnull=False
+        student=request.user,
+        assignment__course__is_archived=False,
+        graded_at__isnull=False,
     ).count()
     return render(
         request,

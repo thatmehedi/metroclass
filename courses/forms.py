@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from django import forms
 from django.utils import timezone
@@ -17,7 +18,15 @@ class CourseForm(forms.ModelForm):
 
     class Meta:
         model = Course
-        fields = ["title", "description", "group", "accent_color"]
+        fields = [
+            "title",
+            "subject_code",
+            "credits",
+            "semester",
+            "group",
+            "description",
+            "accent_color",
+        ]
         widgets = {
             "title": forms.TextInput(
                 attrs={
@@ -25,48 +34,116 @@ class CourseForm(forms.ModelForm):
                     "placeholder": "Course title",
                 }
             ),
+            "subject_code": forms.TextInput(
+                attrs={
+                    "class": "form-control",
+                    "placeholder": "e.g. CSE-211",
+                }
+            ),
             "description": forms.Textarea(
                 attrs={
                     "class": "form-control",
                     "placeholder": "Brief course description",
-                    "rows": 4,
+                    "rows": 3,
                 }
             ),
+            "credits": forms.NumberInput(
+                attrs={"class": "form-control", "step": "0.5", "min": "0.5", "max": "10"}
+            ),
+            "semester": forms.Select(attrs={"class": "form-select"}),
             "accent_color": forms.TextInput(
                 attrs={"class": "form-control form-control-color", "type": "color"}
             ),
         }
 
-    field_order = ["title", "description", "group", "accent_color", "new_group_name"]
+    field_order = [
+        "title",
+        "subject_code",
+        "credits",
+        "semester",
+        "group",
+        "new_group_name",
+        "description",
+        "accent_color",
+    ]
 
     def __init__(self, *args, teacher=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["subject_code"].required = True
+        self.fields["subject_code"].label = "Subject code"
+        self.fields["semester"].required = False
+        self.fields["semester"].choices = [("", "Select semester")] + list(
+            Course.SEMESTER_CHOICES
+        )
         self.fields["group"].required = False
+        self.fields["group"].label = "Group (Batch)"
         self.fields["group"].empty_label = "No Group"
         self.fields["group"].queryset = CourseGroup.objects.filter(teacher=teacher) if teacher else CourseGroup.objects.none()
         self.fields["group"].widget.attrs["class"] = "form-select"
         self.fields["accent_color"].label = "Course accent color"
-        self.fields["accent_color"].help_text = "Used as a water-glass tint for the course header and course card banner."
+        self.fields["accent_color"].help_text = "Used as the banner tint for the course card and header."
+
+    def clean_subject_code(self):
+        code = (self.cleaned_data.get("subject_code") or "").strip().upper()
+        if not code:
+            raise forms.ValidationError("Subject code is required (e.g. CSE-101).")
+        return code
+
+    def clean_credits(self):
+        credits = self.cleaned_data.get("credits")
+        if credits is not None and (credits < Decimal("0.5") or credits > Decimal("10.0")):
+            raise forms.ValidationError("Credits must be between 0.5 and 10.0.")
+        return credits
 
 
 class CourseEditForm(forms.ModelForm):
     class Meta:
         model = Course
-        fields = ["title", "description", "group", "accent_color"]
+        fields = [
+            "title",
+            "subject_code",
+            "credits",
+            "semester",
+            "group",
+            "description",
+            "accent_color",
+        ]
         widgets = {
             "title": forms.TextInput(attrs={"class": "form-control", "placeholder": "Course title"}),
-            "description": forms.Textarea(attrs={"class": "form-control", "placeholder": "Brief course description", "rows": 4}),
+            "subject_code": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g. CSE-211"}),
+            "description": forms.Textarea(attrs={"class": "form-control", "placeholder": "Brief course description", "rows": 3}),
+            "credits": forms.NumberInput(attrs={"class": "form-control", "step": "0.5", "min": "0.5", "max": "10"}),
+            "semester": forms.Select(attrs={"class": "form-select"}),
             "accent_color": forms.TextInput(attrs={"class": "form-control form-control-color", "type": "color"}),
         }
 
     def __init__(self, *args, teacher=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["subject_code"].required = True
+        self.fields["subject_code"].label = "Subject code"
+        self.fields["semester"].required = False
+        self.fields["semester"].choices = [("", "Select semester")] + list(
+            Course.SEMESTER_CHOICES
+        )
         self.fields["group"].required = False
+        self.fields["group"].label = "Group (Batch)"
         self.fields["group"].empty_label = "No Group"
         self.fields["group"].queryset = CourseGroup.objects.filter(teacher=teacher) if teacher else CourseGroup.objects.none()
         self.fields["group"].widget.attrs["class"] = "form-select"
         self.fields["accent_color"].label = "Course accent color"
-        self.fields["accent_color"].help_text = "Used as a water-glass tint for the course header and course card banner."
+        self.fields["accent_color"].help_text = "Used as the banner tint for the course card and header."
+
+    def clean_subject_code(self):
+        code = (self.cleaned_data.get("subject_code") or "").strip().upper()
+        if not code:
+            raise forms.ValidationError("Subject code is required (e.g. CSE-101).")
+        return code
+
+    def clean_credits(self):
+        credits = self.cleaned_data.get("credits")
+        if credits is not None and (credits < Decimal("0.5") or credits > Decimal("10.0")):
+            raise forms.ValidationError("Credits must be between 0.5 and 10.0.")
+        return credits
 
 class CourseGroupForm(forms.ModelForm):
     class Meta:
@@ -88,6 +165,12 @@ class JoinCourseForm(forms.Form):
                 "placeholder": "Enter 6-character course code",
             }
         ),
+    )
+    retake_semester = forms.ChoiceField(
+        required=False,
+        label="Retake semester (optional)",
+        choices=[("", "Use course's default semester")] + list(Course.SEMESTER_CHOICES),
+        widget=forms.Select(attrs={"class": "form-select"}),
     )
 
     def clean_course_code(self):

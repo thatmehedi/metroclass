@@ -1,0 +1,241 @@
+{% comment %}Clean Marks tab embedded directly inside courses/course_detail.html{% endcomment %}
+<div class="course-section-heading">
+  <div>
+    <p class="hub-eyebrow">COURSE GRADEBOOK</p>
+    <h2>Course Marks</h2>
+  </div>
+  {% if user.role == "teacher" and not gb_semester_balanced %}
+    <span class="mc-pill mc-pill-orange">Semester total: {{ gb_semester_allocated }} / 60</span>
+  {% endif %}
+</div>
+
+{% if user.role == "teacher" %}
+  <section class="mc-panel mb-3">
+    <div class="mc-panel-head">
+      <h2>Add Assessment Column</h2>
+    </div>
+    <form action="{% url 'gradebook_add_component' course.id %}" method="post" class="row g-2 align-items-end">
+      {% csrf_token %}
+      <div class="col-md-5">
+        <label class="form-label small fw-semibold mb-1">{{ gb_component_form.name.label }}</label>
+        {{ gb_component_form.name }}
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold mb-1">{{ gb_component_form.category.label }}</label>
+        {{ gb_component_form.category }}
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold mb-1">{{ gb_component_form.max_marks.label }}</label>
+        {{ gb_component_form.max_marks }}
+      </div>
+      <div class="col-md-2">
+        <button type="submit" class="btn btn-sm hub-primary-button w-100">+ Add</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="mc-panel mb-3">
+    <div class="mc-panel-head">
+      <h2>Publish / Hide Marks</h2>
+    </div>
+    <div class="mc-publish-grid">
+      {% for comp in gb_components %}
+        <div class="mc-publish-chip {% if comp.is_published %}is-published{% endif %}">
+          <div>
+            <strong>{{ comp.name }}</strong>
+            <small>{{ comp.get_category_display }} &middot; /{{ comp.max_marks|floatformat:0 }}</small>
+          </div>
+          <div class="d-flex align-items-center gap-1">
+            <form action="{% url 'gradebook_toggle_publish' comp.id %}" method="post" class="m-0">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm {% if comp.is_published %}btn-outline-secondary{% else %}hub-primary-button{% endif %}">
+                {% if comp.is_published %}Hide{% else %}Publish{% endif %}
+              </button>
+            </form>
+            {% if comp.category != "final" %}
+              <form action="{% url 'gradebook_delete_component' comp.id %}" method="post" class="m-0" onsubmit="return confirm('Delete {{ comp.name }} and all its marks?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete {{ comp.name }}">&times;</button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="mc-panel">
+    <div class="mc-panel-head">
+      <h2>Student Marks</h2>
+      {% if gb_has_ct %}
+        <form action="{% url 'gradebook_update_config' course.id %}" method="post" class="d-flex align-items-center gap-2 m-0">
+          {% csrf_token %}
+          <span class="mc-muted small fw-semibold text-nowrap">CT Rule:</span>
+          {{ gb_ct_rule_form.ct_policy }}
+        </form>
+      {% endif %}
+    </div>
+
+    {% if gb_student_rows %}
+      <form action="{% url 'gradebook_save_marks' course.id %}" method="post">
+        {% csrf_token %}
+        <div class="mc-table-wrap">
+          <table class="mc-table mc-marks-table">
+            <thead>
+              <tr>
+                <th class="mc-sticky-col">Student</th>
+                {% for comp in gb_components %}
+                  <th class="text-center">
+                    <div>{{ comp.name }}</div>
+                    <small class="mc-muted">/{{ comp.max_marks|floatformat:0 }}</small>
+                    <div>
+                      {% if comp.is_published %}
+                        <span class="mc-tiny-dot mc-dot-green" title="Published"></span>
+                      {% else %}
+                        <span class="mc-tiny-dot mc-dot-gray" title="Hidden"></span>
+                      {% endif %}
+                    </div>
+                  </th>
+                {% endfor %}
+                {% if gb_has_ct %}<th class="text-center">CT<br><small class="mc-muted">/{{ gb_config.ct_max_marks|floatformat:0 }}</small></th>{% endif %}
+                <th class="text-center">Sem<br><small class="mc-muted">/60</small></th>
+                <th class="text-center">Final<br><small class="mc-muted">/40</small></th>
+                <th class="text-center">Total<br><small class="mc-muted">/100</small></th>
+                <th class="text-center">Grade</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in gb_student_rows %}
+                <tr>
+                  <td class="mc-sticky-col">
+                    <strong>{{ row.student.display_name }}</strong>
+                    <small class="d-block mc-muted">{{ row.student.student_id|default:row.student.username }}</small>
+                  </td>
+                  {% for cell in row.cells %}
+                    <td class="text-center">
+                      <input
+                        type="number"
+                        step="0.25"
+                        min="0"
+                        max="{{ cell.component.max_marks }}"
+                        name="mark_{{ row.student.id }}_{{ cell.component.id }}"
+                        value="{% if cell.score is not None %}{{ cell.score|floatformat:'-2' }}{% endif %}"
+                        class="form-control form-control-sm mc-mark-input"
+                        placeholder="—"
+                      >
+                    </td>
+                  {% endfor %}
+                  {% if gb_has_ct %}
+                    <td class="text-center fw-semibold">
+                      {% if row.summary.ct_score is not None %}{{ row.summary.ct_score }}{% else %}&mdash;{% endif %}
+                    </td>
+                  {% endif %}
+                  <td class="text-center fw-semibold">
+                    {% if row.summary.continuous_earned is not None %}
+                      <span class="{% if row.summary.passed_semester %}mc-text-green{% else %}mc-text-danger{% endif %}">{{ row.summary.continuous_earned }}</span>
+                    {% else %}&mdash;{% endif %}
+                  </td>
+                  <td class="text-center fw-semibold">
+                    {% if row.summary.final_earned is not None %}
+                      <span class="{% if row.summary.passed_final %}mc-text-green{% else %}mc-text-danger{% endif %}">{{ row.summary.final_earned }}</span>
+                    {% else %}&mdash;{% endif %}
+                  </td>
+                  <td class="text-center fw-bold">
+                    {% if row.summary.total_earned is not None %}{{ row.summary.total_earned }}{% else %}&mdash;{% endif %}
+                  </td>
+                  <td class="text-center">
+                    {% if row.summary.is_final_ready %}
+                      {% if row.summary.fail_reason %}
+                        <span class="mc-pill mc-pill-red" title="{{ row.summary.fail_reason }}">F (0.00)</span>
+                      {% else %}
+                        <span class="mc-pill mc-pill-green">{{ row.summary.letter_grade }} ({{ row.summary.gpa }})</span>
+                      {% endif %}
+                    {% else %}
+                      <span class="mc-muted small">&mdash;</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="d-flex justify-content-end mt-3">
+          <button type="submit" class="btn hub-primary-button">Save All Marks</button>
+        </div>
+      </form>
+    {% else %}
+      <p class="mc-muted mb-0">No students enrolled yet.</p>
+    {% endif %}
+  </section>
+
+{% else %}
+  <section class="mc-kpi-grid mb-3">
+    <article class="hub-summary-card">
+      <p class="mc-kpi-label">Semester (60)</p>
+      <div class="mc-kpi-value {% if gb_summary.passed_semester == True %}mc-text-green{% elif gb_summary.passed_semester == False %}mc-text-danger{% endif %}">
+        {% if gb_summary.continuous_earned is not None %}{{ gb_summary.continuous_earned }}{% else %}&mdash;{% endif %}
+      </div>
+    </article>
+
+    <article class="hub-summary-card">
+      <p class="mc-kpi-label">Final (40)</p>
+      <div class="mc-kpi-value {% if gb_summary.passed_final == True %}mc-text-green{% elif gb_summary.passed_final == False %}mc-text-danger{% endif %}">
+        {% if gb_summary.final_earned is not None %}{{ gb_summary.final_earned }}{% else %}&mdash;{% endif %}
+      </div>
+    </article>
+
+    <article class="hub-summary-card">
+      <p class="mc-kpi-label">Total (100)</p>
+      <div class="mc-kpi-value">
+        {% if gb_summary.total_earned is not None %}{{ gb_summary.total_earned }}{% else %}&mdash;{% endif %}
+      </div>
+    </article>
+
+    <article class="hub-summary-card">
+      <p class="mc-kpi-label">Grade &amp; GPA</p>
+      <div class="mc-kpi-value {% if gb_summary.is_final_ready and not gb_summary.fail_reason %}mc-text-green{% elif gb_summary.fail_reason %}mc-text-danger{% else %}mc-text-brand{% endif %}">
+        {% if gb_summary.is_final_ready %}{{ gb_summary.letter_grade }} ({{ gb_summary.gpa }}){% else %}&mdash;{% endif %}
+      </div>
+    </article>
+  </section>
+
+  <section class="mc-panel">
+    <div class="mc-panel-head"><h2>Assessment Details</h2></div>
+    <div class="mc-table-wrap">
+      <table class="mc-table">
+        <thead>
+          <tr>
+            <th>Assessment</th>
+            <th>Section</th>
+            <th>Max</th>
+            <th>Mark</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in gb_component_rows %}
+            <tr>
+              <td><strong>{{ row.component.name }}</strong></td>
+              <td>{{ row.component.get_category_display }}</td>
+              <td>{{ row.component.max_marks|floatformat:0 }}</td>
+              <td>
+                {% if row.is_published %}
+                  {% if row.score is not None %}<strong>{{ row.score }}</strong>{% else %}<span class="mc-muted">&mdash;</span>{% endif %}
+                {% else %}
+                  <span class="mc-muted">Hidden</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if row.is_published %}
+                  <span class="mc-pill mc-pill-green">Published</span>
+                {% else %}
+                  <span class="mc-pill mc-pill-orange">Hidden</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}

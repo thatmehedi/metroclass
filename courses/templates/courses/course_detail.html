@@ -25,7 +25,7 @@
                 <div class="course-command-copy">
                     <h1>{{ course.title }}</h1>
                     <p class="course-hero-description">{{ course.description|default:"Welcome to this MetroClass course." }}</p>
-                    <div class="course-command-meta"><span>Instructor <strong>{{ course.teacher.display_name }}</strong></span><span>Group <strong>{{ course.group.name|default:"Independent" }}</strong></span><span>Course code <strong>{{ course.course_code }}</strong></span></div>
+                    <div class="course-command-meta"><span>Instructor <strong>{{ course.teacher.display_name }}</strong></span>{% if course.subject_code %}<span>Subject <strong>{{ course.subject_code }}</strong></span>{% endif %}{% if course.semester %}<span>Semester <strong>{{ course.semester }}</strong></span>{% endif %}<span>Group <strong>{{ course.group.name|default:"Independent" }}</strong></span><span>Credits <strong>{{ course.credits|floatformat:1 }}</strong></span><span>Course code <strong>{{ course.course_code }}</strong></span></div>
                 </div>
                 {% if user.role == "teacher" %}
                     <details class="course-hero-menu">
@@ -46,18 +46,23 @@
             </section>
 
             <div class="course-tabs course-dock" role="tablist">
-                <button class="course-tab active" data-course-panel="stream" type="button"><span>⌁</span> Stream</button>
-                <button class="course-tab" data-course-panel="classwork" type="button"><span>▤</span> Classwork</button>
-                <button class="course-tab" data-course-panel="people" type="button"><span>◉</span> People</button>
+                <button class="course-tab {% if active_tab != 'classwork' and active_tab != 'marks' and active_tab != 'people' %}active{% endif %}" data-course-panel="stream" type="button"><span>⌁</span> Stream</button>
+                <button class="course-tab {% if active_tab == 'classwork' %}active{% endif %}" data-course-panel="classwork" type="button"><span>▤</span> Classwork</button>
+                <button class="course-tab {% if active_tab == 'marks' %}active{% endif %}" data-course-panel="marks" type="button"><span>✓</span> Marks</button>
+                <button class="course-tab {% if active_tab == 'people' %}active{% endif %}" data-course-panel="people" type="button"><span>◉</span> People</button>
             </div>
 
-            <section class="course-panel active" id="stream">
+            <section class="course-panel {% if active_tab != 'classwork' and active_tab != 'marks' and active_tab != 'people' %}active{% endif %}" id="stream">
                 <div class="course-panel-actions">
                     {% if user.role == "teacher" %}
                         <a href="{% url 'create_announcement' course.id %}" class="btn hub-primary-button">Post Update</a>
                         <a href="{% url 'create_material' course.id %}" class="btn btn-outline-secondary">+ Lecture</a>
                     {% else %}
-                        <form action="{% url 'leave_course' course.id %}" method="post" onsubmit="return confirm('Leave this course? You will lose access to its announcements and assignments.');">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Leave Course</button></form>
+                        {% if student_enrollment and student_enrollment.is_confirmed %}
+                            <span class="mc-pill mc-pill-green">Enrolled &middot; Confirmed</span>
+                        {% elif not course.is_archived %}
+                            <form action="{% url 'leave_course' course.id %}" method="post" onsubmit="return confirm('Leave this course? You will lose access to its announcements and assignments.');">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Leave Course</button></form>
+                        {% endif %}
                     {% endif %}
                 </div>
                 {% if announcements %}
@@ -107,7 +112,7 @@
                 {% endfor %}
             </section>
 
-            <section class="course-panel" id="classwork">
+            <section class="course-panel {% if active_tab == 'classwork' %}active{% endif %}" id="classwork">
                 <div class="course-section-heading">
                     <div><p class="hub-eyebrow">LEARNING SPACE</p><h2>Classwork</h2></div>
                     {% if user.role == "teacher" %}<a href="{% url 'create_assignment' course.id %}" class="btn hub-primary-button">+ Create Assignment</a>{% endif %}
@@ -138,10 +143,72 @@
                 {% endfor %}
             </section>
 
-            <section class="course-panel" id="people">
-                <div class="course-section-heading"><div><p class="hub-eyebrow">COURSE MEMBERS</p><h2>People</h2></div></div>
+            <section class="course-panel {% if active_tab == 'marks' %}active{% endif %}" id="marks">
+                {% include 'gradebook/_course_marks_tab.html' %}
+            </section>
+
+            <section class="course-panel {% if active_tab == 'people' %}active{% endif %}" id="people">
+                <div class="course-section-heading">
+                    <div>
+                        <p class="hub-eyebrow">COURSE MEMBERS</p>
+                        <h2>People</h2>
+                    </div>
+                    {% if user.role == "teacher" and enrollments %}
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="mc-pill mc-pill-green">{{ confirmed_count }} Confirmed</span>
+                            {% if pending_confirm_count > 0 %}
+                                <span class="mc-pill mc-pill-orange">{{ pending_confirm_count }} Pending</span>
+                                <form action="{% url 'confirm_all_enrollments' course.id %}" method="post" class="m-0" onsubmit="return confirm('Confirm all pending students? Confirmed students cannot leave this course.');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm hub-primary-button">Confirm All ({{ pending_confirm_count }})</button>
+                                </form>
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                </div>
                 <article class="course-people-card"><h3>Teacher</h3><div class="course-person"><span class="course-person-avatar">{{ course.teacher.display_name|first|upper }}</span><div><strong>{{ course.teacher.display_name }}</strong><small>Course teacher</small></div></div></article>
-                <article class="course-people-card"><h3>Students <span>{{ enrollments|length }}</span></h3>{% for enrollment in enrollments %}<div class="course-person"><span class="course-person-avatar student">{{ enrollment.student.display_name|first|upper }}</span><div><strong>{{ enrollment.student.display_name }}</strong><small>Joined {{ enrollment.joined_at|date:"M d, Y" }}</small></div></div>{% empty %}<p class="mb-0 text-muted">No students have joined yet.</p>{% endfor %}</article>
+                <article class="course-people-card">
+                    <h3>Students <span>{{ enrollments|length }}</span></h3>
+                    {% for enrollment in enrollments %}
+                        <div class="course-person mc-person-row">
+                            <span class="course-person-avatar student">{{ enrollment.student.display_name|first|upper }}</span>
+                            <div class="mc-person-meta">
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <strong>{{ enrollment.student.display_name }}</strong>
+                                    {% if enrollment.retake_semester %}
+                                        <span class="mc-pill mc-pill-info">Retake &middot; Sem {{ enrollment.retake_semester }}</span>
+                                    {% endif %}
+                                    {% if user.role == "teacher" or enrollment.student_id == user.id %}
+                                        {% if enrollment.is_confirmed %}
+                                            <span class="mc-pill mc-pill-green">Confirmed</span>
+                                        {% else %}
+                                            <span class="mc-pill mc-pill-orange">Pending</span>
+                                        {% endif %}
+                                    {% endif %}
+                                </div>
+                                <small>{% if enrollment.student.student_id %}{{ enrollment.student.student_id }} &middot; {% endif %}Joined {{ enrollment.joined_at|date:"M d, Y" }}</small>
+                            </div>
+                            {% if user.role == "teacher" %}
+                                <div class="mc-person-actions">
+                                    <form action="{% url 'toggle_enrollment_confirm' enrollment.id %}" method="post" class="m-0">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm {% if enrollment.is_confirmed %}btn-outline-secondary{% else %}hub-primary-button{% endif %}">
+                                            {% if enrollment.is_confirmed %}Unconfirm{% else %}Confirm{% endif %}
+                                        </button>
+                                    </form>
+                                    {% if not enrollment.is_confirmed %}
+                                        <form action="{% url 'remove_enrollment' enrollment.id %}" method="post" class="m-0" onsubmit="return confirm('Remove {{ enrollment.student.display_name }} from this course?');">
+                                            {% csrf_token %}
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                                        </form>
+                                    {% endif %}
+                                </div>
+                            {% endif %}
+                        </div>
+                    {% empty %}
+                        <p class="mb-0 text-muted">No students have joined yet.</p>
+                    {% endfor %}
+                </article>
             </section>
         </main>
     </div>
@@ -154,6 +221,9 @@
         courseTabs.forEach(tab => tab.addEventListener('click', () => {
             courseTabs.forEach(item => item.classList.toggle('active', item === tab));
             coursePanels.forEach(panel => panel.classList.toggle('active', panel.id === tab.dataset.coursePanel));
+            const url = new URL(window.location);
+            url.searchParams.set('tab', tab.dataset.coursePanel);
+            window.history.replaceState({}, '', url);
         }));
 
         const announcementViewport = document.querySelector('.course-announcement-viewport');

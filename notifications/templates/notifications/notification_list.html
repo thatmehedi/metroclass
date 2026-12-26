@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=clean-20261225">
   <style>
     .hub-notification-list { display: grid; gap: 14px; }
     .hub-notification-card {
@@ -14,31 +14,18 @@
       align-items: center;
       gap: 20px;
       padding: 20px 24px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 14px;
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
-    }
-    .hub-notification-card.unread {
-      border-left: 4px solid #ff3b4f;
-      background: linear-gradient(135deg, rgba(255, 59, 79, 0.14), rgba(255, 255, 255, 0.05));
     }
     .hub-notification-card h2 {
       margin: 6px 0 6px;
-      font-size: 1.12rem;
+      font-size: 1.08rem;
       font-weight: 700;
-      color: #f5f7f9;
     }
     .hub-notification-card p {
       margin: 0 0 8px;
-      font-size: 0.95rem;
+      font-size: 0.94rem;
       line-height: 1.5;
-      color: #c7cdd7;
     }
-    .hub-notification-card small {
-      color: #9aa3b2;
-      font-size: 0.8rem;
-    }
+    .hub-notification-card small { font-size: 0.8rem; }
     .notification-type-tag {
       display: inline-block;
       padding: 3px 9px;
@@ -48,16 +35,11 @@
       letter-spacing: 0.06em;
       text-transform: uppercase;
     }
-    .tag-announcement { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
-    .tag-assignment { background: rgba(168, 238, 108, 0.18); color: #a8ee6c; }
-    .tag-deadline { background: rgba(251, 146, 60, 0.20); color: #fdba74; }
-    .tag-general { background: rgba(148, 163, 184, 0.20); color: #cbd5e1; }
     .notification-unread-dot {
       display: inline-block;
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: #ff3b4f;
       margin-left: 6px;
       vertical-align: middle;
     }
@@ -86,7 +68,7 @@
             </form>
           {% endif %}
         </div>
-        <p class="hub-subtitle hub-page-subtitle">Course announcements and approaching assignment deadline reminders.</p>
+        <p class="hub-subtitle hub-page-subtitle">Course announcements, new assignments, published marks, and approaching deadlines.</p>
 
         <div class="hub-notification-list">
           {% for notification in notifications %}
@@ -100,7 +82,7 @@
                   {% elif notification.notification_type == 'deadline' %}
                     <span class="notification-type-tag tag-deadline">Deadline Reminder</span>
                   {% else %}
-                    <span class="notification-type-tag tag-general">General</span>
+                    <span class="notification-type-tag tag-general">Marks / Update</span>
                   {% endif %}
                   {% if not notification.is_read %}
                     <span class="notification-unread-dot" title="Unread"></span>
@@ -127,6 +109,6 @@
       </div>
     </main>
   </div>
-  <footer class="hub-footer">&copy; 2026 Metro Class. Classroom management made simple.</footer>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
 </body>
 </html>
