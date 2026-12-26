@@ -1,5 +1,5 @@
 {% load static %}
-<link rel="stylesheet" href="{% static 'core/css/metro-clean.css' %}?v=clean-20261226i">
+<link rel="stylesheet" href="{% static 'core/css/metro-clean.css' %}?v=clean-20261226x">
 <script>
   (function () {
     const saved = localStorage.getItem("metroclass-theme");
@@ -28,6 +28,7 @@
     <form action="{% url 'logout' %}" method="post" class="m-0">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary mc-signout-btn">Sign Out</button></form>
   </div>
 </header>
+<script src="{% static 'core/js/metro-datetime.js' %}?v=clean-20261226w" defer></script>
 <script>
   (function () {
     const btn = document.getElementById("mcThemeToggle");

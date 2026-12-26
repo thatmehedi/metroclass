@@ -229,10 +229,19 @@ class QuickAnnouncementForm(forms.Form):
 class AssignmentForm(forms.ModelForm):
     class Meta:
         model = Assignment
-        fields = ["title", "instructions", "resource_file", "resource_link", "due_date"]
+        fields = ["title", "max_marks", "instructions", "resource_file", "resource_link", "due_date"]
         widgets = {
             "title": forms.TextInput(
                 attrs={"class": "form-control", "placeholder": "Assignment title"}
+            ),
+            "max_marks": forms.NumberInput(
+                attrs={
+                    "class": "form-control",
+                    "min": "1",
+                    "max": "60",
+                    "step": "0.5",
+                    "placeholder": "e.g. 10, 15, or 20",
+                }
             ),
             "instructions": forms.Textarea(
                 attrs={
@@ -258,6 +267,8 @@ class AssignmentForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["max_marks"].label = "Total marks"
+        self.fields["max_marks"].help_text = "Auto-links to the Marks tab (e.g. Assignment 1, Assignment 2)."
         self.fields["resource_file"].label = "Attachment (optional)"
         self.fields["resource_file"].help_text = "Add any supporting file for students to download."
         self.fields["resource_link"].label = "Resource link (optional)"
@@ -286,6 +297,22 @@ class QuickAssignmentForm(forms.Form):
         max_length=150,
         widget=forms.TextInput(
             attrs={"class": "form-control", "placeholder": "Assignment title"}
+        ),
+    )
+    max_marks = forms.DecimalField(
+        initial=Decimal("10.00"),
+        min_value=Decimal("1.00"),
+        max_value=Decimal("60.00"),
+        decimal_places=2,
+        label="Total marks",
+        widget=forms.NumberInput(
+            attrs={
+                "class": "form-control",
+                "min": "1",
+                "max": "60",
+                "step": "0.5",
+                "placeholder": "e.g. 10, 15, or 20",
+            }
         ),
     )
     instructions = forms.CharField(
@@ -362,12 +389,25 @@ class GradeSubmissionForm(forms.ModelForm):
             ),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, max_marks=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.max_marks = max_marks
         self.fields["score"].required = True
-        self.fields["score"].label = "Marks"
+        if max_marks is not None:
+            mx = f"{Decimal(max_marks).normalize():f}"
+            self.fields["score"].label = f"Marks (out of {mx})"
+            self.fields["score"].widget.attrs["max"] = str(max_marks)
+            self.fields["score"].widget.attrs["placeholder"] = f"0 – {mx}"
+        else:
+            self.fields["score"].label = "Marks"
         self.fields["feedback"].required = True
         self.fields["feedback"].label = "Written feedback"
+
+    def clean_score(self):
+        score = self.cleaned_data.get("score")
+        if score is not None and self.max_marks is not None and score > self.max_marks:
+            raise forms.ValidationError(f"Marks cannot exceed {self.max_marks}.")
+        return score
 
 
 class StudyMaterialForm(forms.ModelForm):

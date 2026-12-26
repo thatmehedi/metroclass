@@ -1,0 +1,279 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>{{ quiz.title }} | {{ course.title }} | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" with active_nav='courses' %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        {% if messages %}
+          {% for message in messages %}
+            <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+
+        <a href="{% url 'course_detail' course.id %}?tab=classwork" class="btn btn-sm btn-outline-secondary hub-back-link">&larr; Back to Classwork</a>
+        <p class="hub-eyebrow">{{ course.title }}</p>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+          <div>
+            <h1 class="hub-heading mb-1">{{ quiz.title }}</h1>
+            <p class="small mc-muted mb-0">
+              {{ total_marks|floatformat:"-2" }} marks &middot; {{ quiz.duration_minutes }} min &middot;
+              {% if quiz.start_time %}
+                {{ quiz.start_time|date:"d/m/Y, g:i A" }} &ndash; {{ quiz.end_time|date:"g:i A" }}
+              {% else %}
+                Ends {{ quiz.end_time|date:"d/m/Y, g:i A" }}
+              {% endif %}
+            </p>
+          </div>
+          {% if submission %}
+            <span class="mc-pill {% if submission.is_graded %}mc-pill-green{% else %}mc-pill-orange{% endif %}">
+              {% if submission.is_graded %}Graded &middot; {{ submission.total_score|floatformat:"-2" }} / {{ total_marks|floatformat:"-2" }}{% else %}Submitted &middot; Written pending{% endif %}
+            </span>
+          {% elif quiz_status == 'upcoming' %}
+            <span class="mc-pill mc-pill-info mc-quiz-timer" id="mcStartCountdown" data-seconds="{{ seconds_until_start }}">
+              Starts soon
+            </span>
+          {% elif quiz_status == 'ended' %}
+            <span class="mc-pill mc-pill-orange">Ended</span>
+          {% else %}
+            <span class="mc-pill mc-pill-purple mc-quiz-timer" id="mcQuizTimer" data-seconds="{{ seconds_remaining }}">
+              --:--
+            </span>
+          {% endif %}
+        </div>
+
+        {% if quiz.instructions %}
+          <section class="mc-panel mb-3">
+            <p class="small mb-0">{{ quiz.instructions|linebreaksbr }}</p>
+          </section>
+        {% endif %}
+
+        {% if submission %}
+          <section class="mc-panel mb-4 mc-quiz-score-banner">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+              <div>
+                <h2 class="h6 fw-bold mb-1">Quiz Submitted</h2>
+                <p class="small mb-0">
+                  {% if submission.mcq_max > 0 %}
+                    MCQ Score: <strong>{{ submission.mcq_score|floatformat:"-2" }} / {{ submission.mcq_max|floatformat:"-2" }}</strong>
+                  {% endif %}
+                  {% if submission.written_max > 0 %}
+                    {% if submission.mcq_max > 0 %} &middot; {% endif %}
+                    {% if submission.is_graded %}
+                      Written Score: <strong>{{ submission.written_score|floatformat:"-2" }} / {{ submission.written_max|floatformat:"-2" }}</strong>
+                    {% else %}
+                      Written answers are waiting for teacher grading.
+                    {% endif %}
+                  {% endif %}
+                </p>
+                {% if not show_answers %}
+                  <p class="small mc-muted mb-0 mt-1">Correct answers will be visible after the quiz ends ({{ quiz.end_time|date:"d/m/Y, g:i A" }}).</p>
+                {% endif %}
+              </div>
+              <div class="text-end">
+                <span class="small mc-muted d-block">Total Score</span>
+                <strong class="h5 mb-0">{{ submission.total_score|floatformat:"-2" }} / {{ total_marks|floatformat:"-2" }}</strong>
+              </div>
+            </div>
+          </section>
+
+          <div class="d-flex flex-column gap-3">
+            {% for row in question_rows %}
+              <section class="mc-panel">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="mc-pill {% if row.question.question_type == 'mcq' %}mc-pill-purple{% else %}mc-pill-info{% endif %}">Q{{ forloop.counter }}</span>
+                    <span class="small mc-muted">{% if row.question.question_type == 'mcq' %}MCQ{% else %}Written Answer{% endif %}</span>
+                  </div>
+                  <span class="small fw-semibold">
+                    {% if row.answer and row.answer.marks_awarded != None %}
+                      {{ row.answer.marks_awarded|floatformat:"-2" }} / {{ row.question.marks|floatformat:"-2" }}
+                    {% else %}
+                      Pending / {{ row.question.marks|floatformat:"-2" }}
+                    {% endif %}
+                  </span>
+                </div>
+                <p class="fw-semibold mb-3">{{ row.question.text|linebreaksbr }}</p>
+
+                {% if row.question.question_type == 'mcq' %}
+                  <div class="d-flex flex-column gap-2">
+                    {% for opt_key, opt_text in row.question.options_list %}
+                      <div class="mc-quiz-option is-review {% if show_answers and opt_key == row.question.correct_option %}is-correct{% elif show_answers and row.answer and opt_key == row.answer.selected_option %}is-wrong{% elif row.answer and opt_key == row.answer.selected_option %}is-selected{% endif %}">
+                        <span class="mc-quiz-opt-key">{{ opt_key }}</span>
+                        <span class="flex-grow-1">{{ opt_text }}</span>
+                        {% if show_answers and opt_key == row.question.correct_option %}
+                          <span class="small fw-semibold">Correct</span>
+                        {% elif row.answer and opt_key == row.answer.selected_option %}
+                          <span class="small fw-semibold">Your answer</span>
+                        {% endif %}
+                      </div>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  <div class="mc-quiz-written-box">
+                    {% if row.answer and row.answer.written_text %}
+                      {{ row.answer.written_text|linebreaksbr }}
+                    {% else %}
+                      <span class="mc-muted">No answer submitted.</span>
+                    {% endif %}
+                  </div>
+                {% endif %}
+              </section>
+            {% endfor %}
+          </div>
+        {% elif course.is_archived %}
+          <section class="mc-panel">
+            <p class="mb-0 mc-muted">This course is completed. Quiz submissions are closed.</p>
+          </section>
+        {% elif quiz_status == 'upcoming' %}
+          <section class="mc-panel text-center py-5">
+            <p class="hub-eyebrow mb-1">NOT STARTED YET</p>
+            <h2 class="h5 fw-bold mb-2">Starts at {{ quiz.start_time|date:"d/m/Y, g:i A" }}</h2>
+            <p class="small mc-muted mb-3">Duration: {{ quiz.duration_minutes }} min &middot; Ends at {{ quiz.end_time|date:"d/m/Y, g:i A" }}</p>
+            <span class="mc-pill mc-pill-info mc-quiz-timer" id="mcWaitingTimer">--:--</span>
+          </section>
+          <script>
+            (function () {
+              const badge = document.getElementById('mcStartCountdown');
+              const box = document.getElementById('mcWaitingTimer');
+              let remaining = parseInt(badge ? badge.dataset.seconds : '0', 10);
+              function fmt(sec) {
+                const h = Math.floor(sec / 3600);
+                const m = Math.floor((sec % 3600) / 60);
+                const s = sec % 60;
+                if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+                return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+              }
+              function render() {
+                const txt = 'Starts in ' + fmt(remaining);
+                if (badge) badge.textContent = txt;
+                if (box) box.textContent = txt;
+              }
+              render();
+              const iv = setInterval(() => {
+                remaining -= 1;
+                if (remaining <= 0) {
+                  clearInterval(iv);
+                  window.location.reload();
+                  return;
+                }
+                render();
+              }, 1000);
+            })();
+          </script>
+        {% elif quiz_status == 'ended' %}
+          <section class="mc-panel text-center py-5">
+            <p class="hub-eyebrow mb-1">CLOSED</p>
+            <h2 class="h5 fw-bold mb-2">Time is up &mdash; Quiz Ended</h2>
+            <p class="small mc-muted mb-0">This quiz closed at {{ quiz.end_time|date:"d/m/Y, g:i A" }}. No more submissions are accepted.</p>
+          </section>
+        {% else %}
+          <form method="post" id="mcTakeQuizForm">
+            {% csrf_token %}
+            <div class="d-flex flex-column gap-3 mb-4">
+              {% for row in question_rows %}
+                <section class="mc-panel">
+                  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="mc-pill {% if row.question.question_type == 'mcq' %}mc-pill-purple{% else %}mc-pill-info{% endif %}">Q{{ forloop.counter }}</span>
+                      <span class="small mc-muted">{% if row.question.question_type == 'mcq' %}MCQ{% else %}Written Answer{% endif %}</span>
+                    </div>
+                    <span class="small fw-semibold mc-muted">{{ row.question.marks|floatformat:"-2" }} marks</span>
+                  </div>
+                  <p class="fw-semibold mb-3">{{ row.question.text|linebreaksbr }}</p>
+
+                  {% if row.question.question_type == 'mcq' %}
+                    <div class="d-flex flex-column gap-2">
+                      {% for opt_key, opt_text in row.question.options_list %}
+                        <label class="mc-quiz-option">
+                          <input type="radio" name="q_{{ row.question.id }}" value="{{ opt_key }}" class="mc-quiz-radio">
+                          <span class="mc-quiz-opt-key">{{ opt_key }}</span>
+                          <span class="flex-grow-1">{{ opt_text }}</span>
+                        </label>
+                      {% endfor %}
+                    </div>
+                  {% else %}
+                    <textarea name="q_{{ row.question.id }}" class="form-control" rows="4" placeholder="Write your answer here..."></textarea>
+                  {% endif %}
+                </section>
+              {% endfor %}
+            </div>
+
+            <div class="d-flex justify-content-end gap-2">
+              <a href="{% url 'course_detail' course.id %}?tab=classwork" class="btn btn-outline-secondary">Cancel</a>
+              <button type="submit" class="btn hub-primary-button" id="mcSubmitQuizBtn">Submit Quiz</button>
+            </div>
+          </form>
+
+          <script>
+            (function () {
+              document.querySelectorAll('.mc-quiz-radio').forEach(radio => {
+                radio.addEventListener('change', () => {
+                  const group = radio.closest('.d-flex');
+                  group.querySelectorAll('.mc-quiz-option').forEach(opt => opt.classList.remove('is-selected'));
+                  radio.closest('.mc-quiz-option').classList.add('is-selected');
+                });
+              });
+
+              const timerEl = document.getElementById('mcQuizTimer');
+              const form = document.getElementById('mcTakeQuizForm');
+              if (!timerEl || !form) return;
+
+              // Server-driven remaining time so refreshing the page never resets the timer.
+              let remaining = parseInt(timerEl.dataset.seconds || '0', 10);
+              function renderTimer() {
+                const h = Math.floor(remaining / 3600);
+                const m = Math.floor((remaining % 3600) / 60);
+                const s = remaining % 60;
+                timerEl.textContent = h > 0
+                  ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+                  : `${m}:${String(s).padStart(2, '0')}`;
+                if (remaining <= 60) timerEl.classList.add('is-urgent');
+              }
+              renderTimer();
+
+              let autoSubmitted = false;
+              const interval = setInterval(() => {
+                remaining -= 1;
+                // Auto-submit 2 seconds early so it reaches the server before the exact end_time lock.
+                if (remaining <= 2) {
+                  clearInterval(interval);
+                  timerEl.textContent = '0:00';
+                  if (!autoSubmitted) {
+                    autoSubmitted = true;
+                    const btn = document.getElementById('mcSubmitQuizBtn');
+                    if (btn) {
+                      btn.disabled = true;
+                      btn.textContent = 'Submitting...';
+                    }
+                    form.submit();
+                  }
+                  return;
+                }
+                renderTimer();
+              }, 1000);
+
+              form.addEventListener('submit', () => {
+                autoSubmitted = true;
+                clearInterval(interval);
+                const btn = document.getElementById('mcSubmitQuizBtn');
+                if (btn) btn.disabled = true;
+              });
+            })();
+          </script>
+        {% endif %}
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+</body>
+</html>

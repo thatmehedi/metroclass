@@ -1,0 +1,193 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>Quiz Results | {{ quiz.title }} | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" with active_nav='courses' %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        {% if messages %}
+          {% for message in messages %}
+            <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+
+        <a href="{% url 'course_detail' course.id %}?tab=classwork" class="btn btn-sm btn-outline-secondary hub-back-link">&larr; Back to Classwork</a>
+        <p class="hub-eyebrow">{{ course.title }}</p>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+          <div>
+            <h1 class="hub-heading mb-1">{{ quiz.title }}</h1>
+            <p class="small mc-muted mb-0">
+              {{ questions|length }} question{{ questions|length|pluralize }} &middot; {{ total_marks|floatformat:"-2" }} marks &middot; {{ quiz.duration_minutes }} min &middot;
+              {% if quiz.start_time %}
+                {{ quiz.start_time|date:"d/m/Y, g:i A" }} &ndash; {{ quiz.end_time|date:"g:i A" }}
+              {% else %}
+                Ends {{ quiz.end_time|date:"d/m/Y, g:i A" }}
+              {% endif %}
+            </p>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            {% if quiz.status == 'upcoming' %}
+              <span class="mc-pill mc-pill-info">Upcoming</span>
+            {% elif quiz.status == 'live' %}
+              <span class="mc-pill mc-pill-green">Live</span>
+            {% else %}
+              <span class="mc-pill mc-pill-orange">Ended</span>
+            {% endif %}
+            {% if quiz.grade_component %}
+              <a href="{% url 'course_detail' course.id %}?tab=marks" class="mc-pill mc-pill-info text-decoration-none">Marks: {{ quiz.grade_component.name }}</a>
+            {% endif %}
+            <span class="mc-pill {% if quiz.is_published %}mc-pill-green{% else %}mc-pill-orange{% endif %}">
+              {% if quiz.is_published %}Published{% else %}Draft{% endif %}
+            </span>
+            <span class="mc-pill mc-pill-purple">{{ submitted_count }} / {{ student_rows|length }} Submitted</span>
+          </div>
+        </div>
+
+        {% if not course.is_archived %}
+          <section class="mc-panel mb-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+              <div class="small fw-semibold">Add Extra Time</div>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <form action="{% url 'quiz_extend_time' quiz.id %}" method="post" class="m-0">{% csrf_token %}<input type="hidden" name="extra_minutes" value="5"><button type="submit" class="btn btn-sm btn-outline-secondary">+5 min</button></form>
+                <form action="{% url 'quiz_extend_time' quiz.id %}" method="post" class="m-0">{% csrf_token %}<input type="hidden" name="extra_minutes" value="10"><button type="submit" class="btn btn-sm btn-outline-secondary">+10 min</button></form>
+                <form action="{% url 'quiz_extend_time' quiz.id %}" method="post" class="m-0">{% csrf_token %}<input type="hidden" name="extra_minutes" value="15"><button type="submit" class="btn btn-sm btn-outline-secondary">+15 min</button></form>
+                <form action="{% url 'quiz_extend_time' quiz.id %}" method="post" class="d-flex align-items-center gap-1 m-0">
+                  {% csrf_token %}
+                  <input type="number" name="extra_minutes" min="1" max="180" value="5" class="form-control form-control-sm mc-q-marks-input" aria-label="Custom extra minutes">
+                  <button type="submit" class="btn btn-sm hub-primary-button">Add</button>
+                </form>
+              </div>
+            </div>
+          </section>
+        {% endif %}
+
+        <section class="mc-panel">
+          <div class="mc-table-wrap">
+            <table class="mc-table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th class="text-center">Status</th>
+                  <th class="text-center">MCQ (Auto)</th>
+                  {% for wq in written_questions %}
+                    <th>W{{ forloop.counter }} (/{{ wq.marks|floatformat:"-2" }})</th>
+                  {% endfor %}
+                  <th class="text-center">Total /{{ total_marks|floatformat:"-2" }}</th>
+                  {% if written_questions %}
+                    <th class="text-end">Action</th>
+                  {% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in student_rows %}
+                  <tr>
+                    <td>
+                      <strong>{{ row.student.display_name }}</strong>
+                      <small class="d-block mc-muted">{{ row.student.student_id|default:row.student.username }}</small>
+                    </td>
+                    <td class="text-center">
+                      {% if row.submission %}
+                        {% if row.submission.is_graded %}
+                          <span class="mc-pill mc-pill-green">Graded</span>
+                        {% else %}
+                          <span class="mc-pill mc-pill-orange">Pending</span>
+                        {% endif %}
+                      {% else %}
+                        <span class="mc-muted small">Not taken</span>
+                      {% endif %}
+                    </td>
+                    <td class="text-center">
+                      {% if row.submission %}
+                        {% if row.submission.mcq_max > 0 %}
+                          <strong>{{ row.submission.mcq_score|floatformat:"-2" }}</strong> / {{ row.submission.mcq_max|floatformat:"-2" }}
+                        {% else %}
+                          <span class="mc-muted">&mdash;</span>
+                        {% endif %}
+                      {% else %}
+                        <span class="mc-muted">&mdash;</span>
+                      {% endif %}
+                    </td>
+
+                    {% if row.submission and written_questions %}
+                      <td colspan="{{ written_questions|length|add:'0' }}" class="p-0">
+                        <form method="post" id="mcGradeSub{{ row.submission.id }}" class="m-0">
+                          {% csrf_token %}
+                          <input type="hidden" name="submission_id" value="{{ row.submission.id }}">
+                          <div class="d-flex flex-column gap-2 p-2">
+                            {% for item in row.written_items %}
+                              <div class="mc-quiz-grade-item">
+                                <div class="small fw-semibold mb-1">{{ item.question.text|truncatechars:80 }}</div>
+                                <div class="small mc-quiz-written-box mb-2">
+                                  {% if item.answer and item.answer.written_text %}
+                                    {{ item.answer.written_text|linebreaksbr }}
+                                  {% else %}
+                                    <span class="mc-muted">No answer</span>
+                                  {% endif %}
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                  <span class="small mc-muted">Mark:</span>
+                                  <input
+                                    type="number"
+                                    name="mark_{{ item.question.id }}"
+                                    class="form-control form-control-sm mc-q-marks-input"
+                                    min="0"
+                                    max="{{ item.question.marks }}"
+                                    step="0.5"
+                                    value="{% if item.answer and item.answer.marks_awarded != None %}{{ item.answer.marks_awarded|floatformat:'-2' }}{% else %}0{% endif %}"
+                                    required
+                                  >
+                                  <span class="small mc-muted">/ {{ item.question.marks|floatformat:"-2" }}</span>
+                                </div>
+                              </div>
+                            {% endfor %}
+                          </div>
+                        </form>
+                      </td>
+                    {% elif written_questions %}
+                      {% for wq in written_questions %}
+                        <td class="mc-muted">&mdash;</td>
+                      {% endfor %}
+                    {% endif %}
+
+                    <td class="text-center">
+                      {% if row.submission %}
+                        <strong>{{ row.submission.total_score|floatformat:"-2" }}</strong>
+                      {% else %}
+                        <span class="mc-muted">&mdash;</span>
+                      {% endif %}
+                    </td>
+
+                    {% if written_questions %}
+                      <td class="text-end">
+                        {% if row.submission %}
+                          <button type="submit" form="mcGradeSub{{ row.submission.id }}" class="btn btn-sm hub-primary-button">Save</button>
+                        {% else %}
+                          <span class="mc-muted">&mdash;</span>
+                        {% endif %}
+                      </td>
+                    {% endif %}
+                  </tr>
+                {% empty %}
+                  <tr>
+                    <td {% if written_questions %}colspan="{{ written_questions|length|add:'5' }}"{% else %}colspan="4"{% endif %} class="text-center mc-muted py-4">No students enrolled in this course yet.</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+</body>
+</html>

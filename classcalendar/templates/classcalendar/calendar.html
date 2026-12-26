@@ -1,0 +1,177 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>Calendar | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" with active_nav='calendar' %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        {% if messages %}
+          {% for message in messages %}
+            <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+
+        <div class="overview-header">
+          <div>
+            <p class="hub-eyebrow">SCHEDULE</p>
+            <h1 class="hub-heading mb-1">Calendar</h1>
+            <p class="hub-subtitle mb-0">Assignments, quizzes, class tests, and course events in one view.</p>
+          </div>
+          <div class="overview-header-actions d-flex flex-wrap gap-2">
+            <a href="{% url 'calendar_month' %}" class="btn btn-outline-secondary">Today</a>
+            {% if is_teacher and courses %}
+              <button type="button" class="btn hub-primary-button" id="mcToggleEventForm">+ Add Event</button>
+            {% endif %}
+          </div>
+        </div>
+
+        {% if is_teacher and courses %}
+          <section class="mc-panel mb-3" id="mcAddEventPanel" hidden>
+            <div class="d-flex align-items-center justify-content-between mb-3">
+              <h2 class="h6 fw-bold mb-0">Add Calendar Event</h2>
+              <button type="button" class="btn-close mc-ct-modal-close" id="mcCloseEventForm" aria-label="Close"></button>
+            </div>
+            <form method="post" action="{% url 'calendar_create_event' %}">
+              {% csrf_token %}
+              <div class="row g-3">
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold" for="ev_course">Course</label>
+                  <select id="ev_course" name="course_id" class="form-select" required>
+                    {% for c in courses %}
+                      <option value="{{ c.id }}">{{ c.title }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-md-5">
+                  <label class="form-label small fw-semibold" for="ev_title">Event Title</label>
+                  <input type="text" id="ev_title" name="title" class="form-control" maxlength="150" placeholder="e.g. CT 2, Extra Lab, Viva" required>
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold" for="ev_type">Type</label>
+                  <select id="ev_type" name="event_type" class="form-select">
+                    {% for val, label in event_types %}
+                      <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-sm-6 col-md-3">
+                  <label class="form-label small fw-semibold" for="ev_date">Date</label>
+                  <input type="date" id="ev_date" name="event_date" class="form-control" value="{{ today_iso }}" required>
+                </div>
+                <div class="col-sm-6 col-md-3">
+                  <label class="form-label small fw-semibold" for="ev_time">Time (optional)</label>
+                  <input type="time" id="ev_time" name="start_time" class="form-control">
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold" for="ev_notes">Notes (optional)</label>
+                  <input type="text" id="ev_notes" name="notes" class="form-control" maxlength="500" placeholder="Room number or short note">
+                </div>
+              </div>
+              <div class="d-flex justify-content-end gap-2 mt-3">
+                <button type="button" class="btn btn-outline-secondary" id="mcCancelEventForm">Cancel</button>
+                <button type="submit" class="btn hub-primary-button">Save Event</button>
+              </div>
+            </form>
+          </section>
+        {% endif %}
+
+        <div class="mc-cal-layout">
+          <section class="mc-panel mc-cal-main">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+              <div class="d-flex align-items-center gap-2">
+                <a href="{% url 'calendar_month' %}?year={{ prev_year }}&month={{ prev_month }}" class="btn btn-sm btn-outline-secondary mc-cal-nav-btn" aria-label="Previous month">&lsaquo;</a>
+                <h2 class="h5 fw-bold mb-0 mc-cal-title">{{ month_name }} {{ year }}</h2>
+                <a href="{% url 'calendar_month' %}?year={{ next_year }}&month={{ next_month }}" class="btn btn-sm btn-outline-secondary mc-cal-nav-btn" aria-label="Next month">&rsaquo;</a>
+              </div>
+              <div class="mc-cal-legend">
+                <span><i class="mc-cal-dot is-blue"></i>Assignment</span>
+                <span><i class="mc-cal-dot is-purple"></i>Quiz</span>
+                <span><i class="mc-cal-dot is-orange"></i>CT</span>
+                <span><i class="mc-cal-dot is-red"></i>Exam</span>
+                <span><i class="mc-cal-dot is-green"></i>Class</span>
+              </div>
+            </div>
+
+            <div class="mc-cal-scroll">
+              <div class="mc-cal-grid mc-cal-weekdays">
+                <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+              </div>
+              <div class="mc-cal-grid mc-cal-days">
+                {% for week in weeks %}
+                  {% for cell in week %}
+                    <div class="mc-cal-cell{% if not cell.in_month %} is-outside{% endif %}{% if cell.is_today %} is-today{% endif %}">
+                      <div class="mc-cal-day-num">
+                        <span>{{ cell.day }}</span>
+                        {% if cell.is_today %}<small>Today</small>{% endif %}
+                      </div>
+                      <div class="mc-cal-cell-items">
+                        {% for item in cell.items %}
+                          <a href="{{ item.url }}" class="mc-cal-chip is-{{ item.tone }}" title="{{ item.kind_label }}: {{ item.title }} ({{ item.course }} · {{ item.time_str }})">
+                            <span class="mc-cal-chip-time">{{ item.time_str }}</span>
+                            <span class="mc-cal-chip-title">{{ item.title }}</span>
+                          </a>
+                        {% endfor %}
+                      </div>
+                    </div>
+                  {% endfor %}
+                {% endfor %}
+              </div>
+            </div>
+          </section>
+
+          <aside class="mc-panel mc-cal-side">
+            <h2 class="h6 fw-bold mb-3">Upcoming in {{ month_name }}</h2>
+            {% if upcoming_items %}
+              <div class="d-flex flex-column gap-2">
+                {% for item in upcoming_items %}
+                  <div class="mc-cal-list-item">
+                    <span class="mc-cal-list-bar is-{{ item.tone }}"></span>
+                    <div class="mc-cal-list-body">
+                      <a href="{{ item.url }}" class="mc-cal-list-title">{{ item.title }}</a>
+                      <small class="mc-muted d-block">{{ item.course }} &middot; {{ item.kind_label }}</small>
+                      <small class="mc-cal-list-date">{{ item.date|date:"d/m/Y" }} &middot; {{ item.time_str }}</small>
+                    </div>
+                    {% if item.can_delete %}
+                      <form action="{% url 'calendar_delete_event' item.id %}" method="post" class="m-0" onsubmit="return confirm('Delete this event?');">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-sm btn-outline-danger mc-cal-del-btn" aria-label="Delete event">&times;</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <p class="small mc-muted mb-0">No events scheduled in {{ month_name }} yet.</p>
+            {% endif %}
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+
+  <script>
+    (function () {
+      const panel = document.getElementById('mcAddEventPanel');
+      const openBtn = document.getElementById('mcToggleEventForm');
+      const closeBtn = document.getElementById('mcCloseEventForm');
+      const cancelBtn = document.getElementById('mcCancelEventForm');
+      if (!panel || !openBtn) return;
+      openBtn.addEventListener('click', () => {
+        panel.hidden = !panel.hidden;
+      });
+      if (closeBtn) closeBtn.addEventListener('click', () => { panel.hidden = true; });
+      if (cancelBtn) cancelBtn.addEventListener('click', () => { panel.hidden = true; });
+    })();
+  </script>
+</body>
+</html>

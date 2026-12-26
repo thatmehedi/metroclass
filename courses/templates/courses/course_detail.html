@@ -46,13 +46,14 @@
             </section>
 
             <div class="course-tabs course-dock" role="tablist">
-                <button class="course-tab {% if active_tab != 'classwork' and active_tab != 'marks' and active_tab != 'people' %}active{% endif %}" data-course-panel="stream" type="button"><span>⌁</span> Stream</button>
+                <button class="course-tab {% if active_tab != 'classwork' and active_tab != 'marks' and active_tab != 'attendance' and active_tab != 'people' %}active{% endif %}" data-course-panel="stream" type="button"><span>⌁</span> Stream</button>
                 <button class="course-tab {% if active_tab == 'classwork' %}active{% endif %}" data-course-panel="classwork" type="button"><span>▤</span> Classwork</button>
                 <button class="course-tab {% if active_tab == 'marks' %}active{% endif %}" data-course-panel="marks" type="button"><span>✓</span> Marks</button>
+                <button class="course-tab {% if active_tab == 'attendance' %}active{% endif %}" data-course-panel="attendance" type="button"><span>◷</span> Attendance</button>
                 <button class="course-tab {% if active_tab == 'people' %}active{% endif %}" data-course-panel="people" type="button"><span>◉</span> People</button>
             </div>
 
-            <section class="course-panel {% if active_tab != 'classwork' and active_tab != 'marks' and active_tab != 'people' %}active{% endif %}" id="stream">
+            <section class="course-panel {% if active_tab != 'classwork' and active_tab != 'marks' and active_tab != 'attendance' and active_tab != 'people' %}active{% endif %}" id="stream">
                 <div class="course-panel-actions">
                     {% if user.role == "teacher" %}
                         <a href="{% url 'create_announcement' course.id %}" class="btn hub-primary-button">Post Update</a>
@@ -115,19 +116,98 @@
             <section class="course-panel {% if active_tab == 'classwork' %}active{% endif %}" id="classwork">
                 <div class="course-section-heading">
                     <div><p class="hub-eyebrow">LEARNING SPACE</p><h2>Classwork</h2></div>
-                    {% if user.role == "teacher" %}<a href="{% url 'create_assignment' course.id %}" class="btn hub-primary-button">+ Create Assignment</a>{% endif %}
+                    {% if user.role == "teacher" and not course.is_archived %}
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <a href="{% url 'quiz_create' course.id %}" class="btn btn-outline-secondary">+ Create Quiz</a>
+                            <a href="{% url 'create_assignment' course.id %}" class="btn hub-primary-button">+ Create Assignment</a>
+                        </div>
+                    {% endif %}
                 </div>
+                {% for quiz in quizzes %}
+                    <article class="course-work-card mc-quiz-work-card">
+                        <span class="course-work-icon mc-work-icon-q">Q</span>
+                        <div class="course-work-content">
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <h3 class="mb-0">{{ quiz.title }}</h3>
+                                {% if user.role == "teacher" %}
+                                    <span class="mc-pill {% if quiz.is_published %}mc-pill-green{% else %}mc-pill-orange{% endif %}">{% if quiz.is_published %}Published{% else %}Draft{% endif %}</span>
+                                    {% if quiz.grade_component %}
+                                        <span class="mc-pill mc-pill-info">Marks: {{ quiz.grade_component.name }}</span>
+                                    {% endif %}
+                                {% endif %}
+                            </div>
+                            <p class="mb-1">{{ quiz.mcq_count }} MCQ{% if quiz.written_count %} &middot; {{ quiz.written_count }} Written{% endif %} &middot; {{ quiz.total_marks|floatformat:"-2" }} marks &middot; {{ quiz.duration_minutes }} min</p>
+                            <div class="course-work-meta">
+                                <small>
+                                    {% if quiz.start_time %}
+                                        {{ quiz.start_time|date:"d/m/Y, g:i A" }} &ndash; {{ quiz.end_time|date:"g:i A" }}
+                                    {% else %}
+                                        Ends {{ quiz.end_time|date:"d/m/Y, g:i A" }}
+                                    {% endif %}
+                                </small>
+                                {% if quiz.status == 'upcoming' %}
+                                    <span class="mc-pill mc-pill-info">Upcoming</span>
+                                {% elif quiz.status == 'live' %}
+                                    <span class="mc-pill mc-pill-green">Live</span>
+                                {% else %}
+                                    <span class="mc-pill mc-pill-orange">Ended</span>
+                                {% endif %}
+                                {% if user.role == "student" %}
+                                    {% if quiz.student_submission %}
+                                        {% if quiz.student_submission.is_graded %}
+                                            <span class="assignment-status assignment-status-graded">Finished &middot; {{ quiz.student_submission.total_score|floatformat:"-2" }} / {{ quiz.total_marks|floatformat:"-2" }}</span>
+                                        {% else %}
+                                            <span class="assignment-status assignment-status-submitted">Submitted &middot; Written pending</span>
+                                        {% endif %}
+                                    {% elif quiz.status == 'ended' %}
+                                        <span class="assignment-status assignment-status-todo">Missed</span>
+                                    {% elif quiz.status == 'upcoming' %}
+                                        <span class="assignment-status assignment-status-submitted">Starts soon</span>
+                                    {% else %}
+                                        <span class="assignment-status assignment-status-todo">To do</span>
+                                    {% endif %}
+                                {% else %}
+                                    <span class="mc-pill mc-pill-purple">{{ quiz.submitted_count }} / {{ enrollments|length }} submitted</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% if user.role == "teacher" %}
+                            <a href="{% url 'quiz_results' quiz.id %}" class="btn btn-sm btn-outline-secondary">Results</a>
+                            <div class="course-work-controls">
+                                <form action="{% url 'quiz_toggle_publish' quiz.id %}" method="post">{% csrf_token %}<button type="submit">{% if quiz.is_published %}Hide{% else %}Publish{% endif %}</button></form>
+                                {% if not course.is_archived %}
+                                    <form action="{% url 'quiz_delete' quiz.id %}" method="post" onsubmit="return confirm('Delete this quiz and all student submissions?');">{% csrf_token %}<button type="submit">Delete</button></form>
+                                {% endif %}
+                            </div>
+                        {% else %}
+                            {% if quiz.student_submission %}
+                                <a href="{% url 'quiz_take' quiz.id %}" class="btn btn-sm btn-outline-secondary">View</a>
+                            {% elif quiz.status == 'upcoming' %}
+                                <a href="{% url 'quiz_take' quiz.id %}" class="btn btn-sm btn-outline-secondary">Waiting</a>
+                            {% elif quiz.status == 'ended' %}
+                                <span class="btn btn-sm btn-outline-secondary disabled">Ended</span>
+                            {% else %}
+                                <a href="{% url 'quiz_take' quiz.id %}" class="btn btn-sm hub-primary-button">Start Quiz</a>
+                            {% endif %}
+                        {% endif %}
+                    </article>
+                {% endfor %}
                 {% for assignment in assignments %}
                     <article class="course-work-card">
                         <span class="course-work-icon">A</span>
                         <div class="course-work-content">
-                            <h3>{{ assignment.title }}</h3>
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <h3 class="mb-0">{{ assignment.title }}</h3>
+                                {% if user.role == "teacher" and assignment.grade_component %}
+                                    <span class="mc-pill mc-pill-info">Marks: {{ assignment.grade_component.name }}</span>
+                                {% endif %}
+                            </div>
                             <p>{{ assignment.instructions|truncatewords:20 }}</p>
                             <div class="course-work-meta">
-                                <small>Due {{ assignment.due_date|date:"M d, Y, g:i A" }}</small>
+                                <small>{{ assignment.max_marks|floatformat:"-2" }} marks &middot; Due {{ assignment.due_date|date:"M d, Y, g:i A" }}</small>
                                 {% if user.role == "student" %}
                                     {% if assignment.student_submission %}
-                                        {% if assignment.student_submission.graded_at %}<span class="assignment-status assignment-status-graded">Finished · {{ assignment.student_submission.score }} marks</span>
+                                        {% if assignment.student_submission.graded_at %}<span class="assignment-status assignment-status-graded">Finished · {{ assignment.student_submission.score|floatformat:"-2" }} / {{ assignment.max_marks|floatformat:"-2" }}</span>
                                         {% else %}<span class="assignment-status assignment-status-submitted">Done · Waiting for review</span>{% endif %}
                                     {% else %}<span class="assignment-status assignment-status-todo">To do</span>{% endif %}
                                 {% endif %}
@@ -138,13 +218,18 @@
                             <div class="course-work-controls"><a href="{% url 'edit_assignment' assignment.id %}">Edit</a><form action="{% url 'delete_assignment' assignment.id %}" method="post" onsubmit="return confirm('Delete this assignment and all student submissions?');">{% csrf_token %}<button type="submit">Delete</button></form></div>
                         {% endif %}
                     </article>
-                {% empty %}
-                    <div class="course-empty-state">No assignments have been created yet.</div>
                 {% endfor %}
+                {% if not assignments and not quizzes %}
+                    <div class="course-empty-state">No assignments or quizzes have been created yet.</div>
+                {% endif %}
             </section>
 
             <section class="course-panel {% if active_tab == 'marks' %}active{% endif %}" id="marks">
                 {% include 'gradebook/_course_marks_tab.html' %}
+            </section>
+
+            <section class="course-panel {% if active_tab == 'attendance' %}active{% endif %}" id="attendance">
+                {% include 'attendance/_course_attendance_tab.html' %}
             </section>
 
             <section class="course-panel {% if active_tab == 'people' %}active{% endif %}" id="people">

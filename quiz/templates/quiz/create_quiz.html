@@ -1,0 +1,282 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>Create Quiz | {{ course.title }} | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" with active_nav='courses' %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        {% if messages %}
+          {% for message in messages %}
+            <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+
+        <a href="{% url 'course_detail' course.id %}?tab=classwork" class="btn btn-sm btn-outline-secondary hub-back-link">&larr; Back to Classwork</a>
+        <p class="hub-eyebrow">{{ course.title }}</p>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+          <h1 class="hub-heading mb-0">Create Quiz</h1>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="mc-pill mc-pill-info">Marks: {{ next_quiz_label }}</span>
+            <span class="mc-pill mc-pill-purple" id="mcQuizSummaryPill">0 questions &middot; 0 marks</span>
+          </div>
+        </div>
+
+        <form method="post" id="mcCreateQuizForm">
+          {% csrf_token %}
+
+          <section class="mc-panel mb-3">
+            <div class="row g-3">
+              <div class="col-md-5">
+                <label class="form-label fw-semibold small" for="id_title">Quiz Title</label>
+                <input type="text" id="id_title" name="title" class="form-control" maxlength="150" placeholder="e.g. {{ next_quiz_label }} — Trees & Graphs" required>
+              </div>
+              <div class="col-sm-4 col-md-3">
+                <label class="form-label fw-semibold small" for="id_duration">Time Limit (min)</label>
+                <input type="number" id="id_duration" name="duration_minutes" class="form-control" value="20" min="1" max="360" required>
+              </div>
+              <div class="col-sm-8 col-md-4">
+                <label class="form-label fw-semibold small" for="id_start_time">Start Time</label>
+                <input type="datetime-local" id="id_start_time" name="start_time" class="form-control" value="{{ default_start }}" required>
+                <div class="small mc-muted mt-1" id="mcEndPreview">Ends: &mdash;</div>
+              </div>
+              <div class="col-12">
+                <label class="form-label fw-semibold small" for="id_instructions">Instructions (optional)</label>
+                <textarea id="id_instructions" name="instructions" class="form-control" rows="2" placeholder="Any rules or notes for students..."></textarea>
+              </div>
+              <div class="col-12">
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" id="id_is_published" name="is_published" checked>
+                  <label class="form-check-label small fw-medium" for="id_is_published">Publish immediately (visible to students)</label>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <h2 class="h6 fw-bold mb-0">Questions</h2>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="mcAddMcqBtn">+ MCQ Question</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="mcAddWrittenBtn">+ Written Question</button>
+            </div>
+          </div>
+
+          <div id="mcQuestionsList" class="d-flex flex-column gap-3 mb-4"></div>
+
+          <div class="d-flex justify-content-end gap-2">
+            <a href="{% url 'course_detail' course.id %}?tab=classwork" class="btn btn-outline-secondary">Cancel</a>
+            <button type="submit" class="btn hub-primary-button">Save Quiz</button>
+          </div>
+        </form>
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+
+  <script>
+    (function () {
+      const list = document.getElementById('mcQuestionsList');
+      const summaryPill = document.getElementById('mcQuizSummaryPill');
+      const addMcqBtn = document.getElementById('mcAddMcqBtn');
+      const addWrittenBtn = document.getElementById('mcAddWrittenBtn');
+      const form = document.getElementById('mcCreateQuizForm');
+
+      function updateMeta() {
+        const cards = list.querySelectorAll('.mc-q-card');
+        let total = 0;
+        cards.forEach((card, idx) => {
+          const numEl = card.querySelector('.mc-q-num');
+          if (numEl) numEl.textContent = 'Q' + (idx + 1);
+          const marksInput = card.querySelector('input[name="q_marks"]');
+          const val = parseFloat(marksInput ? marksInput.value : '0');
+          if (!isNaN(val) && val > 0) total += val;
+        });
+        const totalLabel = Number.isInteger(total) ? total : total.toFixed(1);
+        summaryPill.textContent = `${cards.length} question${cards.length === 1 ? '' : 's'} \u00b7 ${totalLabel} marks`;
+      }
+
+      const MAX_OPTIONS = 10;
+      const MIN_OPTIONS = 2;
+
+      function syncCardOptions(card) {
+        const rows = [...card.querySelectorAll('.mc-opt-row')];
+        const select = card.querySelector('select[name="q_correct"]');
+        const prevVal = select ? select.value : 'A';
+        const optionsHtml = [];
+
+        rows.forEach((row, idx) => {
+          const letter = String.fromCharCode(65 + idx);
+          const badge = row.querySelector('.mc-opt-letter');
+          const input = row.querySelector('.mc-opt-input');
+          const rmBtn = row.querySelector('.mc-opt-remove');
+          if (badge) badge.textContent = letter;
+          if (input) input.placeholder = 'Option ' + letter;
+          if (rmBtn) rmBtn.disabled = rows.length <= MIN_OPTIONS;
+          optionsHtml.push(`<option value="${letter}">Option ${letter}</option>`);
+        });
+
+        if (select) {
+          select.innerHTML = optionsHtml.join('');
+          const maxLetter = String.fromCharCode(64 + rows.length);
+          select.value = prevVal <= maxLetter ? prevVal : 'A';
+        }
+
+        const addOptBtn = card.querySelector('.mc-add-opt-btn');
+        if (addOptBtn) addOptBtn.disabled = rows.length >= MAX_OPTIONS;
+      }
+
+      function addOptionRow(card, value) {
+        const container = card.querySelector('.mc-options-grid');
+        if (!container) return;
+        const count = container.querySelectorAll('.mc-opt-row').length;
+        if (count >= MAX_OPTIONS) return;
+
+        const row = document.createElement('div');
+        row.className = 'col-md-6 mc-opt-row';
+        row.innerHTML = `
+          <div class="input-group input-group-sm">
+            <span class="input-group-text fw-bold mc-opt-letter">A</span>
+            <input type="text" class="form-control mc-opt-input" maxlength="255" placeholder="Option A" required>
+            <button type="button" class="btn btn-outline-secondary mc-opt-remove" title="Remove option">&times;</button>
+          </div>
+        `;
+        if (value) row.querySelector('.mc-opt-input').value = value;
+        row.querySelector('.mc-opt-remove').addEventListener('click', () => {
+          if (container.querySelectorAll('.mc-opt-row').length <= MIN_OPTIONS) return;
+          row.remove();
+          syncCardOptions(card);
+        });
+        container.appendChild(row);
+        syncCardOptions(card);
+      }
+
+      function createCard(type) {
+        const card = document.createElement('section');
+        card.className = 'mc-panel mc-q-card';
+        card.dataset.qtype = type;
+
+        if (type === 'mcq') {
+          card.innerHTML = `
+            <input type="hidden" name="q_type" value="mcq">
+            <input type="hidden" name="q_options_json" value="[]">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+              <div class="d-flex align-items-center gap-2">
+                <span class="mc-pill mc-pill-purple mc-q-num">Q1</span>
+                <span class="small fw-semibold mc-muted">MCQ (Auto-graded)</span>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <label class="small mc-muted mb-0">Marks</label>
+                <input type="number" name="q_marks" class="form-control form-control-sm mc-q-marks-input" value="1" min="0.5" max="100" step="0.5" required>
+                <button type="button" class="btn btn-sm btn-outline-danger mc-remove-q">Remove</button>
+              </div>
+            </div>
+            <div class="mb-3">
+              <input type="text" name="q_text" class="form-control" placeholder="Type your MCQ question..." required>
+            </div>
+            <div class="row g-2 mb-3 mc-options-grid"></div>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+              <div class="d-flex align-items-center gap-2">
+                <label class="small fw-semibold mb-0">Correct Answer:</label>
+                <select name="q_correct" class="form-select form-select-sm w-auto"></select>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline-secondary mc-add-opt-btn">+ Add Option</button>
+            </div>
+          `;
+          for (let i = 0; i < 4; i++) addOptionRow(card, '');
+          card.querySelector('.mc-add-opt-btn').addEventListener('click', () => addOptionRow(card, ''));
+        } else {
+          // Keep empty hidden fields so parallel POST getlist() indices stay aligned.
+          card.innerHTML = `
+            <input type="hidden" name="q_type" value="written">
+            <input type="hidden" name="q_options_json" value="[]">
+            <input type="hidden" name="q_correct" value="">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+              <div class="d-flex align-items-center gap-2">
+                <span class="mc-pill mc-pill-info mc-q-num">Q1</span>
+                <span class="small fw-semibold mc-muted">Written Answer (Teacher grades)</span>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <label class="small mc-muted mb-0">Marks</label>
+                <input type="number" name="q_marks" class="form-control form-control-sm mc-q-marks-input" value="5" min="0.5" max="100" step="0.5" required>
+                <button type="button" class="btn btn-sm btn-outline-danger mc-remove-q">Remove</button>
+              </div>
+            </div>
+            <div>
+              <textarea name="q_text" class="form-control" rows="2" placeholder="Type your written question..." required></textarea>
+            </div>
+          `;
+        }
+
+        card.querySelector('input[name="q_marks"]').addEventListener('input', updateMeta);
+        card.querySelector('.mc-remove-q').addEventListener('click', () => {
+          card.remove();
+          updateMeta();
+        });
+
+        list.appendChild(card);
+        updateMeta();
+      }
+
+      addMcqBtn.addEventListener('click', () => createCard('mcq'));
+      addWrittenBtn.addEventListener('click', () => createCard('written'));
+
+      form.addEventListener('submit', (e) => {
+        const cards = list.querySelectorAll('.mc-q-card');
+        if (!cards.length) {
+          e.preventDefault();
+          alert('Add at least one question before saving the quiz.');
+          return;
+        }
+        cards.forEach((card) => {
+          const hidden = card.querySelector('input[name="q_options_json"]');
+          if (!hidden) return;
+          if (card.dataset.qtype === 'mcq') {
+            const vals = [...card.querySelectorAll('.mc-opt-input')]
+              .map((inp) => inp.value.trim())
+              .filter(Boolean);
+            hidden.value = JSON.stringify(vals);
+          } else {
+            hidden.value = '[]';
+          }
+        });
+      });
+
+      // Start with one MCQ and one Written question so the builder feels ready immediately.
+      createCard('mcq');
+      createCard('written');
+
+      // Live End Time preview (Start Time + Time Limit)
+      const startInput = document.getElementById('id_start_time');
+      const durInput = document.getElementById('id_duration');
+      const endPreview = document.getElementById('mcEndPreview');
+      function updateEndPreview() {
+        if (!startInput || !durInput || !endPreview) return;
+        const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec((startInput.value || '').trim());
+        const mins = parseInt(durInput.value || '20', 10);
+        if (!m || isNaN(mins) || mins < 1) {
+          endPreview.textContent = 'Ends: —';
+          return;
+        }
+        const dt = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0, 0);
+        dt.setMinutes(dt.getMinutes() + mins);
+        const pad = (n) => String(n).padStart(2, '0');
+        let h = dt.getHours();
+        const ap = h >= 12 ? 'PM' : 'AM';
+        h = h % 12 || 12;
+        endPreview.textContent = `Ends: ${pad(dt.getDate())}/${pad(dt.getMonth() + 1)}/${dt.getFullYear()} ${pad(h)}:${pad(dt.getMinutes())} ${ap}`;
+      }
+      if (startInput) startInput.addEventListener('change', updateEndPreview);
+      if (durInput) durInput.addEventListener('input', updateEndPreview);
+      updateEndPreview();
+    })();
+  </script>
+</body>
+</html>

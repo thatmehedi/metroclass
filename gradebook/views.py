@@ -1,9 +1,11 @@
+import json
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -15,15 +17,19 @@ from .forms import AssessmentComponentForm, CourseCtRuleForm
 from .grading import (
     FINAL_FIXED_MAX,
     FINAL_PASS_MARK,
+    GROUP_LABELS,
     SEMESTER_FIXED_MAX,
     SEMESTER_PASS_MARK,
     UGC_GRADE_SCALE,
+    build_group_specs,
     build_student_transcript,
     calculate_semester_allocation,
     calculate_student_course_summary,
+    detect_group_key,
     ensure_course_grading_setup,
+    get_group_rules_map,
 )
-from .models import AssessmentComponent, ComponentMark
+from .models import AssessmentComponent, AssessmentGroupRule, ComponentMark, CourseGradingConfig
 
 
 def _course_marks_redirect(course_id):
@@ -44,16 +50,78 @@ def _get_course_marks_map(components, students):
 def build_course_marks_context(course, user):
     """Build all context needed for the Marks tab inside course_detail.html."""
     config = ensure_course_grading_setup(course)
-    components = list(course.assessment_components.all())
-    has_ct_components = any(c.category == AssessmentComponent.CT for c in components)
-    semester_allocated = calculate_semester_allocation(components, config)
+    components = list(
+        course.assessment_components.select_related("linked_quiz").all()
+    )
+    group_rules_map = get_group_rules_map(course)
+    multi_groups, grouped_ids = build_group_specs(components, config, group_rules_map)
+    groups_by_key = {g["key"]: g for g in multi_groups}
+    semester_allocated = calculate_semester_allocation(components, config, group_rules_map)
+
+    # Build ordered table columns so each group stays together with its summary
+    # column immediately after its items, separated by crisp vertical dividers.
+    table_columns = []
+    emitted_groups = set()
+    final_components = [c for c in components if c.category == AssessmentComponent.FINAL]
+    for comp in components:
+        if comp.category == AssessmentComponent.FINAL:
+            continue
+        if comp.id in grouped_ids:
+            gkey = detect_group_key(comp)
+            if gkey in emitted_groups:
+                continue
+            emitted_groups.add(gkey)
+            grp = groups_by_key[gkey]
+            for idx, gc in enumerate(grp["components"]):
+                table_columns.append(
+                    {
+                        "kind": "comp",
+                        "component": gc,
+                        "in_group": True,
+                        "group_start": idx == 0,
+                        "group_end": False,
+                    }
+                )
+            table_columns.append(
+                {
+                    "kind": "group",
+                    "group": grp,
+                    "in_group": True,
+                    "group_start": False,
+                    "group_end": True,
+                }
+            )
+        else:
+            table_columns.append(
+                {
+                    "kind": "comp",
+                    "component": comp,
+                    "in_group": False,
+                    "group_start": True,
+                    "group_end": True,
+                }
+            )
+    for fc in final_components:
+        table_columns.append(
+            {
+                "kind": "comp",
+                "component": fc,
+                "in_group": False,
+                "group_start": True,
+                "group_end": True,
+            }
+        )
 
     base = {
         "gb_config": config,
         "gb_ct_rule_form": CourseCtRuleForm(instance=config),
         "gb_component_form": AssessmentComponentForm(),
         "gb_components": components,
-        "gb_has_ct": has_ct_components,
+        "gb_multi_groups": multi_groups,
+        "gb_table_columns": table_columns,
+        "gb_policy_choices": CourseGradingConfig.CT_POLICY_CHOICES,
+        "gb_existing_names": [c.name.lower() for c in components],
+        "gb_has_ct": any(g["key"] == "ct" for g in multi_groups),
         "gb_published_count": sum(1 for c in components if c.is_published),
         "gb_total_components": len(components),
         "gb_semester_max": SEMESTER_FIXED_MAX,
@@ -76,18 +144,55 @@ def build_course_marks_context(course, user):
         for student in students:
             s_marks = marks_map.get(student.id, {})
             summary = calculate_student_course_summary(
-                components, s_marks, config, published_only=False
+                components,
+                s_marks,
+                config,
+                published_only=False,
+                group_rules_map=group_rules_map,
             )
-            cells = [{"component": c, "score": s_marks.get(c.id)} for c in components]
+            table_cells = []
+            for col in table_columns:
+                if col["kind"] == "group":
+                    grp = col["group"]
+                    table_cells.append(
+                        {
+                            "kind": "group",
+                            "group": grp,
+                            "score": summary["group_scores"].get(grp["key"]),
+                            "in_group": True,
+                            "group_start": False,
+                            "group_end": True,
+                        }
+                    )
+                else:
+                    c = col["component"]
+                    table_cells.append(
+                        {
+                            "kind": "comp",
+                            "component": c,
+                            "score": s_marks.get(c.id),
+                            "in_group": col["in_group"],
+                            "group_start": col["group_start"],
+                            "group_end": col["group_end"],
+                        }
+                    )
             student_rows.append(
-                {"student": student, "cells": cells, "summary": summary}
+                {
+                    "student": student,
+                    "table_cells": table_cells,
+                    "summary": summary,
+                }
             )
         base["gb_student_rows"] = student_rows
         return base
 
     marks_map = _get_course_marks_map(components, [user]).get(user.id, {})
     summary = calculate_student_course_summary(
-        components, marks_map, config, published_only=True
+        components,
+        marks_map,
+        config,
+        published_only=True,
+        group_rules_map=group_rules_map,
     )
     component_rows = [
         {
@@ -96,6 +201,12 @@ def build_course_marks_context(course, user):
             "is_published": c.is_published,
         }
         for c in components
+        if not (
+            hasattr(c, "linked_quiz")
+            and c.linked_quiz is not None
+            and not c.linked_quiz.is_published
+            and not c.is_published
+        )
     ]
     base["gb_summary"] = summary
     base["gb_component_rows"] = component_rows
@@ -143,7 +254,9 @@ def save_course_marks(request, course_id):
         messages.error(request, "Only this course's teacher can update marks.")
         return redirect("course_detail", course_id=course.id)
 
-    components = list(course.assessment_components.all())
+    components = list(
+        course.assessment_components.select_related("linked_quiz").all()
+    )
     students = [
         e.student
         for e in Enrollment.objects.filter(course=course).select_related("student")
@@ -201,6 +314,21 @@ def toggle_component_publish(request, component_id):
         messages.error(request, "Only this course's teacher can publish marks.")
         return redirect("course_detail", course_id=course.id)
 
+    if not component.is_published and component.category == AssessmentComponent.FINAL:
+        config = ensure_course_grading_setup(course)
+        sem_alloc = calculate_semester_allocation(
+            list(course.assessment_components.all()),
+            config,
+            get_group_rules_map(course),
+        )
+        if sem_alloc != SEMESTER_FIXED_MAX:
+            messages.error(
+                request,
+                f"Cannot publish Final Exam yet — Semester total is {sem_alloc:.2f} / 60. "
+                "Make it equal 60 first.",
+            )
+            return _course_marks_redirect(course.id)
+
     component.is_published = not component.is_published
     component.save(update_fields=["is_published"])
 
@@ -248,18 +376,175 @@ def toggle_component_publish(request, component_id):
 def update_grading_config(request, course_id):
     course = get_object_or_404(Course, id=course_id)
     if request.user.role != "teacher" or course.teacher_id != request.user.id:
-        messages.error(request, "Only this course's teacher can change the CT rule.")
+        messages.error(request, "Only this course's teacher can change CT settings.")
         return redirect("course_detail", course_id=course.id)
 
     config = ensure_course_grading_setup(course)
     form = CourseCtRuleForm(request.POST, instance=config)
     if form.is_valid():
-        form.save()
+        new_ct_max = form.cleaned_data["ct_max_marks"]
+        existing = list(course.assessment_components.all())
+        rules_map = get_group_rules_map(course)
+        multi_groups, grouped_ids = build_group_specs(existing, config, rules_map)
+        has_included_ct = any(g["key"] == "ct" for g in multi_groups)
+        plain_total = sum(
+            (
+                c.max_marks
+                for c in existing
+                if c.category == AssessmentComponent.CONTINUOUS and c.id not in grouped_ids
+            ),
+            Decimal("0"),
+        )
+        other_groups_total = sum(
+            (Decimal(g["max_marks"]) for g in multi_groups if g["key"] != "ct"),
+            Decimal("0"),
+        )
+        non_ct_total = plain_total + other_groups_total
+        if has_included_ct and non_ct_total + new_ct_max > SEMESTER_FIXED_MAX:
+            messages.error(
+                request,
+                f"Cannot set CT to {new_ct_max:.0f} — Semester total would be "
+                f"{non_ct_total + new_ct_max:.2f} / 60. Free up marks first.",
+            )
+            return _course_marks_redirect(course.id)
+        updated = form.save()
         messages.success(
-            request, f"CT rule updated to {config.get_ct_policy_display()}."
+            request,
+            f"CT updated: counts as {updated.ct_max_marks:.0f} ({updated.get_ct_policy_display()}).",
         )
     else:
-        messages.error(request, "Invalid CT rule selected.")
+        messages.error(request, "Please enter a valid CT weight (1–50) and rule.")
+    return _course_marks_redirect(course.id)
+
+
+@login_required
+@require_POST
+def update_group_rule(request, course_id, group_key):
+    """Update Counts As + Rule for any multi-column group (CT, Quiz, Assignment, etc.)."""
+    course = get_object_or_404(Course, id=course_id)
+    if request.user.role != "teacher" or course.teacher_id != request.user.id:
+        messages.error(request, "Only this course's teacher can change group rules.")
+        return redirect("course_detail", course_id=course.id)
+
+    if group_key not in GROUP_LABELS:
+        messages.error(request, "Invalid assessment group.")
+        return _course_marks_redirect(course.id)
+
+    raw_max = (request.POST.get("max_marks") or "").strip()
+    policy = (request.POST.get("policy") or "").strip()
+    valid_policies = {k for k, _ in CourseGradingConfig.CT_POLICY_CHOICES}
+    if policy not in valid_policies:
+        messages.error(request, "Invalid calculation rule selected.")
+        return _course_marks_redirect(course.id)
+
+    try:
+        new_max = Decimal(raw_max)
+    except (InvalidOperation, ValueError):
+        messages.error(request, "Please enter a valid number for Counts As.")
+        return _course_marks_redirect(course.id)
+
+    if not new_max.is_finite() or new_max < Decimal("1") or new_max > Decimal("50"):
+        messages.error(request, "Counts As must be between 1 and 50.")
+        return _course_marks_redirect(course.id)
+
+    config = ensure_course_grading_setup(course)
+    components = list(
+        course.assessment_components.select_related("linked_quiz").all()
+    )
+    rules_map = get_group_rules_map(course)
+    multi_groups, grouped_ids = build_group_specs(components, config, rules_map)
+    target_group = next((g for g in multi_groups if g["key"] == group_key), None)
+    if target_group is None:
+        messages.error(request, "Add at least 2 items of this type to configure a group rule.")
+        return _course_marks_redirect(course.id)
+
+    # Check 60-mark cap across plain items + all multi-groups
+    plain_total = sum(
+        (
+            c.max_marks
+            for c in components
+            if c.category == AssessmentComponent.CONTINUOUS and c.id not in grouped_ids
+        ),
+        Decimal("0"),
+    )
+    other_groups_total = sum(
+        (Decimal(g["max_marks"]) for g in multi_groups if g["key"] != group_key),
+        Decimal("0"),
+    )
+    if plain_total + other_groups_total + new_max > SEMESTER_FIXED_MAX:
+        messages.error(
+            request,
+            f"Cannot set {target_group['label']} to {new_max:.0f} — Semester total would be "
+            f"{plain_total + other_groups_total + new_max:.2f} / 60.",
+        )
+        return _course_marks_redirect(course.id)
+
+    if group_key == "ct":
+        config.ct_max_marks = new_max
+        config.ct_policy = policy
+        config.save(update_fields=["ct_max_marks", "ct_policy"])
+        policy_label = config.get_ct_policy_display()
+    else:
+        rule, _ = AssessmentGroupRule.objects.update_or_create(
+            course=course,
+            group_key=group_key,
+            defaults={"max_marks": new_max, "policy": policy},
+        )
+        policy_label = rule.get_policy_display()
+
+    messages.success(
+        request,
+        f"{target_group['label']} updated: counts as {new_max:.0f} ({policy_label}).",
+    )
+    return _course_marks_redirect(course.id)
+
+
+@login_required
+@require_POST
+def toggle_component_ct_include(request, component_id):
+    component = get_object_or_404(
+        AssessmentComponent.objects.select_related("course"), id=component_id
+    )
+    course = component.course
+    if request.user.role != "teacher" or course.teacher_id != request.user.id:
+        messages.error(request, "Only this course's teacher can change CT inclusion.")
+        return redirect("course_detail", course_id=course.id)
+    if component.category != AssessmentComponent.CT:
+        return _course_marks_redirect(course.id)
+
+    config = ensure_course_grading_setup(course)
+    existing = list(course.assessment_components.all())
+    if not component.include_in_ct:
+        # Turning ON — check if adding CT weight would exceed 60 (respecting group rules)
+        rules_map = get_group_rules_map(course)
+        multi_groups, grouped_ids = build_group_specs(existing, config, rules_map)
+        already_has_ct = any(g["key"] == "ct" for g in multi_groups)
+        if not already_has_ct:
+            plain_total = sum(
+                (
+                    c.max_marks
+                    for c in existing
+                    if c.category == AssessmentComponent.CONTINUOUS and c.id not in grouped_ids
+                ),
+                Decimal("0"),
+            )
+            other_groups_total = sum(
+                (Decimal(g["max_marks"]) for g in multi_groups if g["key"] != "ct"),
+                Decimal("0"),
+            )
+            if plain_total + other_groups_total + config.ct_max_marks > SEMESTER_FIXED_MAX:
+                messages.error(
+                    request,
+                    f"Cannot include '{component.name}' — Semester total would exceed 60.",
+                )
+                return _course_marks_redirect(course.id)
+
+    component.include_in_ct = not component.include_in_ct
+    component.save(update_fields=["include_in_ct"])
+    if component.include_in_ct:
+        messages.success(request, f"'{component.name}' is now included in CT.")
+    else:
+        messages.info(request, f"'{component.name}' is excluded from CT.")
     return _course_marks_redirect(course.id)
 
 
@@ -276,14 +561,24 @@ def add_component(request, course_id):
     if form.is_valid():
         component = form.save(commit=False)
         existing_components = list(course.assessment_components.all())
-        current_allocated = calculate_semester_allocation(existing_components, config)
-        added_weight = Decimal("0")
-        if component.category == AssessmentComponent.CONTINUOUS:
+        rules_map = get_group_rules_map(course)
+        current_allocated = calculate_semester_allocation(existing_components, config, rules_map)
+
+        # Simulate adding this component to see if it joins a multi-group or adds plain weight
+        component.course = course
+        temp_key = detect_group_key(component)
+        if temp_key == "ct":
+            already_has_ct = any(
+                c.category == AssessmentComponent.CT and c.include_in_ct
+                for c in existing_components
+            )
+            added_weight = Decimal("0") if already_has_ct else config.ct_max_marks
+        elif temp_key is not None:
+            same_count = sum(1 for c in existing_components if detect_group_key(c) == temp_key)
+            # First item adds its own max_marks; 2nd+ item joins the group (0 extra marks!)
+            added_weight = component.max_marks if same_count == 0 else Decimal("0")
+        else:
             added_weight = component.max_marks
-        elif component.category == AssessmentComponent.CT and not any(
-            c.category == AssessmentComponent.CT for c in existing_components
-        ):
-            added_weight = config.ct_max_marks
 
         if current_allocated + added_weight > SEMESTER_FIXED_MAX:
             messages.error(
@@ -294,17 +589,32 @@ def add_component(request, course_id):
             return _course_marks_redirect(course.id)
 
         component.course = course
-        component.order = len(existing_components) + 1
+        if (
+            component.category == AssessmentComponent.CONTINUOUS
+            and component.name.strip().lower() == "attendance"
+        ):
+            # Place Attendance first by default
+            component.order = 0
+        else:
+            component.order = len(existing_components) + 1
         try:
             with transaction.atomic():
                 component.save()
+            # If teacher re-added Attendance, auto-sync existing attendance records.
+            if (
+                component.category == AssessmentComponent.CONTINUOUS
+                and component.name.strip().lower() == "attendance"
+            ):
+                from attendance.services import sync_course_attendance_marks
+
+                sync_course_attendance_marks(course)
             messages.success(request, f"Added '{component.name}'.")
         except IntegrityError:
             messages.error(
                 request, f"An assessment named '{component.name}' already exists."
             )
     else:
-        messages.error(request, "Please enter a valid assessment name and max marks (1–60).")
+        messages.error(request, "Please enter a valid assessment name and max marks.")
     return _course_marks_redirect(course.id)
 
 
@@ -324,9 +634,50 @@ def delete_component(request, component_id):
         return _course_marks_redirect(course.id)
 
     name = component.name
+    linked_note = ""
+    linked_assign = getattr(component, "linked_assignment", None)
+    linked_quiz = getattr(component, "linked_quiz", None)
+    if linked_assign is not None:
+        linked_note = f" (unlinked from Assignment '{linked_assign.title}')"
+    elif linked_quiz is not None:
+        linked_note = f" (unlinked from Quiz '{linked_quiz.title}')"
     component.delete()
-    messages.success(request, f"Removed '{name}'.")
+    messages.success(request, f"Removed '{name}'{linked_note}.")
     return _course_marks_redirect(course.id)
+
+
+@login_required
+@require_POST
+def reorder_components(request, course_id):
+    """Save teacher drag-and-drop column order for a course's assessments."""
+    course = get_object_or_404(Course, id=course_id)
+    if request.user.role != "teacher" or course.teacher_id != request.user.id:
+        return JsonResponse({"ok": False, "error": "Forbidden"}, status=403)
+
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+        id_list = [int(x) for x in payload.get("order", [])]
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return JsonResponse({"ok": False, "error": "Invalid payload"}, status=400)
+
+    comps_by_id = {c.id: c for c in course.assessment_components.all()}
+    valid_ids = [cid for cid in id_list if cid in comps_by_id]
+    # Preserve any component omitted from payload at the end
+    for cid in comps_by_id:
+        if cid not in valid_ids:
+            valid_ids.append(cid)
+
+    to_update = []
+    for idx, cid in enumerate(valid_ids, start=1):
+        comp = comps_by_id[cid]
+        if comp.order != idx:
+            comp.order = idx
+            to_update.append(comp)
+    if to_update:
+        with transaction.atomic():
+            AssessmentComponent.objects.bulk_update(to_update, ["order"])
+
+    return JsonResponse({"ok": True, "order": valid_ids})
 
 
 @login_required
@@ -437,15 +788,22 @@ def analytics_dashboard(request):
             total_expected += expected
 
             config = ensure_course_grading_setup(course)
-            components = list(course.assessment_components.all())
+            components = list(
+        course.assessment_components.select_related("linked_quiz").all()
+    )
             enrolled = [
                 e.student
                 for e in Enrollment.objects.filter(course=course).select_related("student")
             ]
             marks_map = _get_course_marks_map(components, enrolled)
+            group_rules_map = get_group_rules_map(course)
             for student in enrolled:
                 res = calculate_student_course_summary(
-                    components, marks_map.get(student.id, {}), config, published_only=False
+                    components,
+                    marks_map.get(student.id, {}),
+                    config,
+                    published_only=False,
+                    group_rules_map=group_rules_map,
                 )
                 if res["letter_grade"]:
                     grade_counts[res["letter_grade"]] += 1
@@ -461,12 +819,19 @@ def analytics_dashboard(request):
             total_expected += course.assignment_count
 
             config = ensure_course_grading_setup(course)
-            components = list(course.assessment_components.all())
+            components = list(
+        course.assessment_components.select_related("linked_quiz").all()
+    )
             s_marks = _get_course_marks_map(components, [request.user]).get(
                 request.user.id, {}
             )
+            group_rules_map = get_group_rules_map(course)
             res = calculate_student_course_summary(
-                components, s_marks, config, published_only=True
+                components,
+                s_marks,
+                config,
+                published_only=True,
+                group_rules_map=group_rules_map,
             )
             course.published_pct = (
                 float(res["current_pct"]) if res["current_pct"] is not None else 0

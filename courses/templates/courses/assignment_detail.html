@@ -19,12 +19,17 @@
             <a href="{% url 'course_detail' course.id %}" class="btn btn-sm btn-outline-secondary mb-4">← Back to {{ course.title }}</a>
             <p class="hub-eyebrow">{{ course.title }}</p>
             <h1 class="hub-heading">{{ assignment.title }}</h1>
-            <p class="hub-subtitle">Due: {{ assignment.due_date|date:"M d, Y, g:i A" }}</p>
+            <p class="hub-subtitle">{{ assignment.max_marks|floatformat:"-2" }} marks &middot; Due: {{ assignment.due_date|date:"M d, Y, g:i A" }}</p>
+            {% if user.role == "teacher" and assignment.grade_component %}
+                <div class="mb-2">
+                    <a href="{% url 'course_detail' course.id %}?tab=marks" class="mc-pill mc-pill-info text-decoration-none">Linked to Marks: {{ assignment.grade_component.name }}</a>
+                </div>
+            {% endif %}
 
             {% if user.role == "student" %}
                 <div class="assignment-detail-status">
                     {% if submission %}
-                        {% if submission.graded_at %}<span class="assignment-status assignment-status-graded">Finished · {{ submission.score }} marks</span>
+                        {% if submission.graded_at %}<span class="assignment-status assignment-status-graded">Finished · {{ submission.score|floatformat:"-2" }} / {{ assignment.max_marks|floatformat:"-2" }}</span>
                         {% else %}<span class="assignment-status assignment-status-submitted">Done · Waiting for teacher review</span>{% endif %}
                     {% else %}<span class="assignment-status assignment-status-todo">To do · Submit before the due date</span>{% endif %}
                 </div>
@@ -61,7 +66,7 @@
                 <article class="hub-summary-card mt-4">
                     <h2 class="h4 fw-bold mb-3">Grade &amp; Feedback</h2>
                     {% if submission.graded_at %}
-                        <p><strong>Marks:</strong> {{ submission.score|default:"Not provided" }}</p>
+                        <p><strong>Marks:</strong> {{ submission.score|floatformat:"-2"|default:"Not provided" }} / {{ assignment.max_marks|floatformat:"-2" }}</p>
                         {% if submission.feedback %}<p class="mb-0">{{ submission.feedback|linebreaksbr }}</p>{% else %}<p class="mb-0 text-muted">Your teacher has not added written feedback.</p>{% endif %}
                     {% else %}
                         <p class="mb-0 text-muted">Waiting for your teacher to review this submission.</p>

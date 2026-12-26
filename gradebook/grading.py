@@ -1,6 +1,97 @@
 from decimal import Decimal, ROUND_HALF_UP
+import re
 
-from .models import AssessmentComponent, CourseGradingConfig
+from .models import AssessmentComponent, AssessmentGroupRule, CourseGradingConfig
+
+# Group keys that auto-combine when 2+ columns of the same type exist.
+GROUP_PREFIXES = [
+    ("ct", "CT", "CT"),
+    ("assignment", "Assignment", "Assign"),
+    ("quiz", "Quiz", "Quiz"),
+    ("viva", "Viva", "Viva"),
+    ("presentation", "Presentation", "Pres"),
+    ("project", "Project", "Project"),
+    ("lab", "Lab", "Lab"),
+    ("midterm", "Midterm", "Mid"),
+]
+GROUP_LABELS = {key: (full, short) for key, full, short in GROUP_PREFIXES}
+
+
+def detect_group_key(component):
+    """Return group key ('ct', 'quiz', 'assignment', etc.) or None if ungrouped/fixed."""
+    if component.category == AssessmentComponent.FINAL:
+        return None
+    if component.category == AssessmentComponent.CT:
+        return "ct"
+    low = (component.name or "").strip().lower()
+    if low == "attendance":
+        return None
+    for key, full, _ in GROUP_PREFIXES:
+        if key == "ct":
+            continue
+        p = full.lower()
+        if low == p or re.match(rf"^{re.escape(p)}\s*\d+$", low):
+            return key
+    return None
+
+
+def get_group_rules_map(course):
+    """Return {group_key: AssessmentGroupRule} for a course."""
+    return {r.group_key: r for r in AssessmentGroupRule.objects.filter(course=course)}
+
+
+def build_group_specs(components, config, group_rules_map=None):
+    """Group components by type.
+
+    A group is 'multi' (uses Counts As + Rule popup) when:
+    - key == 'ct' and at least 1 included CT exists (backward-compatible), OR
+    - any other key has 2+ components.
+    Single non-CT columns (e.g. just 1 Assignment or 1 Quiz) stay plain.
+    """
+    if group_rules_map is None:
+        group_rules_map = {}
+
+    buckets = {}
+    for comp in components:
+        if comp.category == AssessmentComponent.CT and not getattr(comp, "include_in_ct", True):
+            continue
+        key = detect_group_key(comp)
+        if key is None:
+            continue
+        buckets.setdefault(key, []).append(comp)
+
+    multi_groups = []
+    grouped_comp_ids = set()
+
+    for key, full_label, short_label in GROUP_PREFIXES:
+        comps = buckets.get(key, [])
+        if not comps:
+            continue
+        is_multi = (key == "ct" and len(comps) >= 1) or (key != "ct" and len(comps) >= 2)
+        if not is_multi:
+            continue
+
+        if key == "ct":
+            max_marks = config.ct_max_marks
+            policy = config.ct_policy
+        else:
+            rule = group_rules_map.get(key)
+            max_marks = rule.max_marks if rule else comps[0].max_marks
+            policy = rule.policy if rule else CourseGradingConfig.ALL_AVG
+
+        grouped_comp_ids.update(c.id for c in comps)
+        multi_groups.append(
+            {
+                "key": key,
+                "label": full_label,
+                "short_label": short_label,
+                "max_marks": max_marks,
+                "policy": policy,
+                "components": comps,
+            }
+        )
+
+    return multi_groups, grouped_comp_ids
 
 # Fixed university semester structure: 60 (continuous) + 40 (final) = 100 marks.
 SEMESTER_FIXED_MAX = Decimal("60.00")
@@ -36,6 +127,93 @@ DEFAULT_COMPONENTS = [
 
 def _q2(value):
     return Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def next_numbered_component_name(course, prefix):
+    """Return the next free numbered column name like 'Assignment 1' or 'Quiz 2'."""
+    existing = set(
+        name.strip().lower()
+        for name in course.assessment_components.values_list("name", flat=True)
+    )
+    n = 1
+    while f"{prefix} {n}".lower() in existing:
+        n += 1
+    return f"{prefix} {n}"
+
+
+def create_or_update_linked_component(item, prefix, max_marks):
+    """Auto-create or update an AssessmentComponent linked to a Classwork Assignment or Quiz.
+
+    Preserves the exact max_marks (including quizzes > 60 that convert down via
+    Counts As / group rules, or small 0.5-mark quizzes) without silent clamping.
+    """
+    course = item.course
+    ensure_course_grading_setup(course)
+    comp_max = _q2(max(Decimal("0.50"), Decimal(max_marks)))
+
+    comp = getattr(item, "grade_component", None)
+    if comp is not None:
+        if comp.max_marks != comp_max:
+            comp.max_marks = comp_max
+            comp.save(update_fields=["max_marks"])
+        return comp
+
+    name = next_numbered_component_name(course, prefix)
+    final_comp = course.assessment_components.filter(
+        category=AssessmentComponent.FINAL
+    ).first()
+    if final_comp is not None:
+        insert_order = final_comp.order
+        final_comp.order = final_comp.order + 1
+        final_comp.save(update_fields=["order"])
+    else:
+        last = course.assessment_components.order_by("-order").first()
+        insert_order = (last.order + 1) if last else 1
+
+    comp = AssessmentComponent.objects.create(
+        course=course,
+        name=name,
+        category=AssessmentComponent.CONTINUOUS,
+        max_marks=comp_max,
+        order=insert_order,
+        is_published=False,
+    )
+    item.grade_component = comp
+    item.save(update_fields=["grade_component"])
+    return comp
+
+
+def sync_linked_mark(component, student, score):
+    """Sync a single student's score from Classwork into its linked Marks column."""
+    if component is None or student is None:
+        return
+    from .models import ComponentMark
+
+    if score is None:
+        ComponentMark.objects.filter(component=component, student=student).delete()
+        return
+
+    safe_score = _q2(max(Decimal("0.00"), min(Decimal(score), component.max_marks)))
+    ComponentMark.objects.update_or_create(
+        component=component,
+        student=student,
+        defaults={"score": safe_score},
+    )
+
+
+def delete_linked_component(item, has_submissions=False):
+    """Delete auto-linked Marks column only if unused (no submissions, no marks, unpublished).
+
+    - If unused: remove the column so the next Quiz/Assignment reuses 'Quiz 1' / 'Assignment 1'.
+    - If students submitted, marks exist, or marks are published: keep the column safe.
+    """
+    comp = getattr(item, "grade_component", None)
+    if comp is None:
+        return False
+    if has_submissions or comp.is_published or comp.marks.exists():
+        return False
+    comp.delete()
+    return True
 
 
 def ensure_course_grading_setup(course):
@@ -81,16 +259,21 @@ def get_ugc_grade(percentage):
 
 
 def calculate_ct_score(ct_pairs, policy, ct_max_marks):
-    """Compute effective CT score normalized to ct_max_marks."""
-    normalized = []
-    for score, max_marks in ct_pairs:
-        if score is None or not max_marks or max_marks <= 0:
-            continue
-        normalized.append((Decimal(score) / Decimal(max_marks)) * Decimal(ct_max_marks))
-
-    if not normalized:
+    """Compute effective CT score scaled/converted to ct_max_marks."""
+    valid = [
+        (Decimal(score), Decimal(max_marks))
+        for score, max_marks in ct_pairs
+        if score is not None and max_marks and max_marks > 0
+    ]
+    if not valid:
         return None
 
+    if policy == CourseGradingConfig.SUM:
+        earned_sum = sum((s for s, _ in valid), Decimal("0"))
+        possible_sum = sum((m for _, m in valid), Decimal("0"))
+        return _q2((earned_sum / possible_sum) * Decimal(ct_max_marks))
+
+    normalized = [(s / m) * Decimal(ct_max_marks) for s, m in valid]
     normalized.sort(reverse=True)
     if policy == CourseGradingConfig.BEST_1:
         return _q2(normalized[0])
@@ -100,59 +283,91 @@ def calculate_ct_score(ct_pairs, policy, ct_max_marks):
     return _q2(sum(normalized) / Decimal(len(normalized)))
 
 
-def calculate_semester_allocation(components, config):
+def calculate_semester_allocation(components, config, group_rules_map=None):
     """Return total allocated marks inside the fixed 60-mark Semester section."""
-    non_ct = sum(
-        (c.max_marks for c in components if c.category == AssessmentComponent.CONTINUOUS),
+    multi_groups, grouped_ids = build_group_specs(components, config, group_rules_map)
+    plain_total = sum(
+        (
+            c.max_marks
+            for c in components
+            if c.category == AssessmentComponent.CONTINUOUS and c.id not in grouped_ids
+        ),
         Decimal("0"),
     )
-    has_ct = any(c.category == AssessmentComponent.CT for c in components)
-    ct_weight = config.ct_max_marks if has_ct else Decimal("0")
-    return _q2(non_ct + ct_weight)
+    groups_total = sum((Decimal(g["max_marks"]) for g in multi_groups), Decimal("0"))
+    return _q2(plain_total + groups_total)
 
 
 def calculate_student_course_summary(
-    components, marks_by_component_id, config, published_only=False
+    components,
+    marks_by_component_id,
+    config,
+    published_only=False,
+    group_rules_map=None,
 ):
     """Calculate marks breakdown with fixed 60 (pass >=24) + 40 (pass >=16) = 100.
 
-    If a student fails either Semester (<24/60) or Final (<16/40), grade is F (0.00).
+    Supports unified rules (Average / Best 1 / Best 2 Avg / Sum) for ANY type
+    with 2+ columns (CT, Quiz, Assignment, Viva, Presentation, Project, Lab, Midterm).
     """
     active_components = [
         c for c in components if (not published_only or c.is_published)
-    ]
-    continuous_components = [
-        c for c in active_components if c.category == AssessmentComponent.CONTINUOUS
-    ]
-    ct_components = [
-        c for c in active_components if c.category == AssessmentComponent.CT
     ]
     final_components = [
         c for c in active_components if c.category == AssessmentComponent.FINAL
     ]
 
-    # Non-CT continuous marks (teacher chooses freely inside 60)
-    non_ct_possible = sum((c.max_marks for c in continuous_components), Decimal("0"))
-    non_ct_earned = Decimal("0")
-    non_ct_has_mark = False
-    for comp in continuous_components:
+    # Build multi-group rules from ALL course components so weights stay consistent;
+    # calculate each student's earned score using only active_components (privacy!).
+    all_groups, all_grouped_ids = build_group_specs(components, config, group_rules_map)
+    active_ids = {c.id for c in active_components}
+
+    # Plain ungrouped continuous marks (Attendance, single Assignment, etc.)
+    plain_components = [
+        c
+        for c in active_components
+        if c.category == AssessmentComponent.CONTINUOUS and c.id not in all_grouped_ids
+    ]
+    plain_possible = sum((c.max_marks for c in plain_components), Decimal("0"))
+    plain_earned = Decimal("0")
+    has_plain = False
+    for comp in plain_components:
         mark = marks_by_component_id.get(comp.id)
         if mark is not None:
-            non_ct_earned += Decimal(mark)
-            non_ct_has_mark = True
+            plain_earned += Decimal(mark)
+            has_plain = True
 
-    # CT score calculated using policy (Best 1 / Best 2 Avg / All Avg)
-    ct_pairs = []
-    for comp in ct_components:
-        mark = marks_by_component_id.get(comp.id)
-        if mark is not None:
-            ct_pairs.append((mark, comp.max_marks))
-    ct_score = calculate_ct_score(ct_pairs, config.ct_policy, config.ct_max_marks)
-    ct_possible = config.ct_max_marks if ct_components else Decimal("0")
+    # Multi-group scores (CT, Quiz 1+2, Assignment 1+2, etc.)
+    group_scores = {}
+    groups_earned = Decimal("0")
+    groups_possible = Decimal("0")
+    has_group_mark = False
+    ct_score = None
+    ct_possible = Decimal("0")
 
-    continuous_possible = non_ct_possible + ct_possible
-    continuous_earned = non_ct_earned + (ct_score or Decimal("0"))
-    has_continuous = non_ct_has_mark or (ct_score is not None)
+    for g in all_groups:
+        visible_comps = [c for c in g["components"] if c.id in active_ids]
+        if not visible_comps:
+            group_scores[g["key"]] = None
+            continue
+        pairs = []
+        for comp in visible_comps:
+            mark = marks_by_component_id.get(comp.id)
+            if mark is not None:
+                pairs.append((mark, comp.max_marks))
+        score = calculate_ct_score(pairs, g["policy"], g["max_marks"])
+        group_scores[g["key"]] = score
+        groups_possible += Decimal(g["max_marks"])
+        if score is not None:
+            groups_earned += score
+            has_group_mark = True
+        if g["key"] == "ct":
+            ct_score = score
+            ct_possible = Decimal(g["max_marks"])
+
+    continuous_possible = plain_possible + groups_possible
+    continuous_earned = plain_earned + groups_earned
+    has_continuous = has_plain or has_group_mark
 
     # Final Exam (fixed 40 marks, pass >= 16)
     final_possible = FINAL_FIXED_MAX if final_components else Decimal("0")
@@ -165,9 +380,8 @@ def calculate_student_course_summary(
             has_final = True
 
     total_earned = continuous_earned + final_earned
-    semester_allocated = calculate_semester_allocation(components, config)
+    semester_allocated = calculate_semester_allocation(components, config, group_rules_map)
 
-    # Pass/fail checks on the fixed 60 + 40 structure.
     passed_semester = (
         continuous_earned >= SEMESTER_PASS_MARK if has_continuous else None
     )
@@ -181,7 +395,7 @@ def calculate_student_course_summary(
 
     if has_final:
         is_final_ready = True
-        percentage = _q2(total_earned)  # Out of fixed 100
+        percentage = _q2(total_earned)
         if has_continuous and continuous_earned < SEMESTER_PASS_MARK:
             letter_grade, gpa = "F", Decimal("0.00")
             fail_reason = "Failed Semester (<24/60)"
@@ -203,6 +417,7 @@ def calculate_student_course_summary(
     return {
         "ct_score": ct_score,
         "ct_possible": _q2(ct_possible),
+        "group_scores": group_scores,
         "continuous_earned": _q2(continuous_earned) if has_continuous else None,
         "continuous_possible": _q2(continuous_possible),
         "semester_fixed_max": SEMESTER_FIXED_MAX,
@@ -309,8 +524,13 @@ def build_student_transcript(student, retake_policy="best"):
         config = ensure_course_grading_setup(course)
         components = list(course.assessment_components.all())
         s_marks = marks_by_course.get(course.id, {})
+        group_rules_map = get_group_rules_map(course)
         summary = calculate_student_course_summary(
-            components, s_marks, config, published_only=True
+            components,
+            s_marks,
+            config,
+            published_only=True,
+            group_rules_map=group_rules_map,
         )
         norm_code = (course.subject_code or "").strip().upper()
         match_key = f"code:{norm_code}" if norm_code else f"course:{course.id}"

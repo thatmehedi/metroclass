@@ -1,0 +1,91 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>Edit Attendance | {{ course.title }} | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        <a href="{% url 'course_detail' course.id %}?tab=attendance" class="btn btn-sm btn-outline-secondary hub-back-link">&larr; Back to Attendance</a>
+        <p class="hub-eyebrow">{{ course.title }}</p>
+        <h1 class="hub-heading mb-4">Edit Attendance Session</h1>
+
+        <section class="mc-panel">
+          <form method="post" id="mcEditAttForm">
+            {% csrf_token %}
+            <div class="row g-3 mb-4">
+              <div class="col-sm-4">
+                <label class="form-label fw-semibold small">Date</label>
+                <input type="date" name="date" class="form-control" value="{{ session.date|date:'Y-m-d' }}" required>
+              </div>
+              <div class="col-sm-8">
+                <label class="form-label fw-semibold small">Topic</label>
+                <input type="text" name="topic" class="form-control" value="{{ session.topic }}" placeholder="Class topic (optional)">
+              </div>
+            </div>
+
+            <div class="mc-table-wrap">
+              <table class="mc-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Student</th>
+                    <th class="text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for row in rows %}
+                    <tr class="mc-att-row">
+                      <td class="mc-muted">{{ forloop.counter }}</td>
+                      <td>
+                        <strong>{{ row.student.display_name }}</strong>
+                        <small class="d-block mc-muted">{{ row.student.student_id|default:row.student.username }}</small>
+                      </td>
+                      <td class="text-center">
+                        <input type="hidden" name="status_{{ row.student.id }}" value="{{ row.status }}" class="mc-att-input">
+                        <div class="mc-att-group">
+                          <button type="button" class="mc-att-btn {% if row.status == 'P' %}active-p{% endif %}" data-val="P">Present</button>
+                          <button type="button" class="mc-att-btn {% if row.status == 'L' %}active-l{% endif %}" data-val="L">Late</button>
+                          <button type="button" class="mc-att-btn {% if row.status == 'A' %}active-a{% endif %}" data-val="A">Absent</button>
+                        </div>
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="d-flex justify-content-end gap-2 mt-4">
+              <a href="{% url 'course_detail' course.id %}?tab=attendance" class="btn btn-outline-secondary">Cancel</a>
+              <button type="submit" class="btn hub-primary-button">Save Changes</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+  <script>
+    document.querySelectorAll('#mcEditAttForm .mc-att-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const row = btn.closest('.mc-att-row');
+        const val = btn.dataset.val;
+        row.querySelector('.mc-att-input').value = val;
+        row.querySelectorAll('.mc-att-btn').forEach(b => {
+          b.classList.remove('active-p', 'active-l', 'active-a');
+          if (b.dataset.val === val) {
+            b.classList.add(val === 'P' ? 'active-p' : val === 'L' ? 'active-l' : 'active-a');
+          }
+        });
+      });
+    });
+  </script>
+</body>
+</html>

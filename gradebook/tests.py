@@ -169,7 +169,9 @@ class GradebookWorkflowTests(TestCase):
         )
         self.assertEqual(teacher_page.status_code, 200)
         self.assertNotContains(teacher_page, "Marks &amp; Grades")
-        self.assertContains(teacher_page, "CT Rule:")
+        self.assertContains(teacher_page, "CT Settings" if False else "mc-group-rule-trigger")
+        self.assertContains(teacher_page, "Class Test")
+        self.assertNotContains(teacher_page, "→ CT")
         self.assertContains(teacher_page, "Course Marks")
         self.assertNotContains(teacher_page, "60 Allocated:")
 
@@ -758,3 +760,152 @@ class TranscriptAndRetakeTests(TestCase):
         )
         self.assertEqual(no_code.status_code, 200)
         self.assertFalse(Course.objects.filter(title="No Code Course").exists())
+
+    def test_smart_ct_weight_checkbox_sum_and_60_guard(self):
+        c = Course.objects.create(
+            teacher=self.teacher_a,
+            title="Compiler",
+            subject_code="CSE-321",
+            semester="2.1",
+            credits=Decimal("3.0"),
+        )
+        Enrollment.objects.create(course=c, student=self.student_59)
+        config = ensure_course_grading_setup(c)
+        comps = {comp.name: comp for comp in c.assessment_components.all()}
+
+        # Remove Project (10) -> Semester total is 50/60 -> Final publish blocked!
+        self.client.force_login(self.teacher_a)
+        self.client.post(reverse("gradebook_delete_component", args=[comps["Project"].id]))
+        self.client.post(reverse("gradebook_toggle_publish", args=[comps["Final Exam"].id]))
+        comps["Final Exam"].refresh_from_db()
+        self.assertFalse(comps["Final Exam"].is_published)
+
+        # CT weight 40 (would make 80/60) is blocked!
+        self.client.post(
+            reverse("gradebook_update_config", args=[c.id]),
+            {"ct_max_marks": "40", "ct_policy": CourseGradingConfig.ALL_AVG},
+        )
+        config.refresh_from_db()
+        self.assertEqual(config.ct_max_marks, Decimal("20.00"))
+
+        # CT weight 30 (10+10+10+30 = 60/60) succeeds!
+        self.client.post(
+            reverse("gradebook_update_config", args=[c.id]),
+            {"ct_max_marks": "30", "ct_policy": CourseGradingConfig.ALL_AVG},
+        )
+        config.refresh_from_db()
+        self.assertEqual(config.ct_max_marks, Decimal("30.00"))
+
+        # Uncheck CT 3 so only CT 1 & CT 2 are included
+        self.client.post(reverse("gradebook_toggle_ct", args=[comps["CT 3"].id]))
+        comps["CT 3"].refresh_from_db()
+        self.assertFalse(comps["CT 3"].include_in_ct)
+
+        marks = {
+            comps["CT 1"].id: Decimal("20"),
+            comps["CT 2"].id: Decimal("15"),
+            comps["CT 3"].id: Decimal("0"),  # excluded!
+        }
+        all_comps = list(c.assessment_components.all())
+
+        # Average: (20/20 + 15/20)/2 * 30 = 26.25
+        res_avg = calculate_student_course_summary(all_comps, marks, config)
+        self.assertEqual(res_avg["ct_score"], Decimal("26.25"))
+
+        # Best 1: 20/20 * 30 = 30.00
+        self.client.post(
+            reverse("gradebook_update_config", args=[c.id]),
+            {"ct_max_marks": "30", "ct_policy": CourseGradingConfig.BEST_1},
+        )
+        config.refresh_from_db()
+        self.assertEqual(
+            calculate_student_course_summary(all_comps, marks, config)["ct_score"],
+            Decimal("30.00"),
+        )
+
+        # Total / Sum (scaled): (20 + 15) / (20 + 20) * 30 = 26.25
+        self.client.post(
+            reverse("gradebook_update_config", args=[c.id]),
+            {"ct_max_marks": "30", "ct_policy": CourseGradingConfig.SUM},
+        )
+        config.refresh_from_db()
+        self.assertEqual(
+            calculate_student_course_summary(all_comps, marks, config)["ct_score"],
+            Decimal("26.25"),
+        )
+
+        # Balanced at 60/60 -> Final Exam publish succeeds!
+        self.client.post(reverse("gradebook_toggle_publish", args=[comps["Final Exam"].id]))
+        comps["Final Exam"].refresh_from_db()
+        self.assertTrue(comps["Final Exam"].is_published)
+
+        # Drag-and-drop reorder saves exact new order (and blocks non-owner)
+        att_id = comps["Attendance"].id
+        ct1_id = comps["CT 1"].id
+        self.client.force_login(self.teacher_b)
+        bad_reorder = self.client.post(
+            reverse("gradebook_reorder_components", args=[c.id]),
+            data='{"order": [' + str(ct1_id) + ',' + str(att_id) + ']}',
+            content_type="application/json",
+        )
+        self.assertEqual(bad_reorder.status_code, 403)
+
+        self.client.force_login(self.teacher_a)
+        ok_reorder = self.client.post(
+            reverse("gradebook_reorder_components", args=[c.id]),
+            data='{"order": [' + str(ct1_id) + ',' + str(att_id) + ']}',
+            content_type="application/json",
+        )
+        self.assertEqual(ok_reorder.status_code, 200)
+        ordered_ids = list(c.assessment_components.values_list("id", flat=True))
+        self.assertEqual(ordered_ids[:2], [ct1_id, att_id])
+
+    def test_universal_group_rule_for_two_quizzes_and_single_assignment(self):
+        from .grading import build_group_specs, get_group_rules_map
+
+        c = Course.objects.create(
+            teacher=self.teacher_a,
+            title="Networking",
+            subject_code="CSE-331",
+            semester="2.2",
+            credits=Decimal("3.0"),
+        )
+        Enrollment.objects.create(course=c, student=self.student_59)
+        config = ensure_course_grading_setup(c)
+        # Clear defaults except Attendance & Final for clean 60-mark math
+        c.assessment_components.exclude(name__in=["Attendance", "Final Exam"]).delete()
+
+        # Add 1 Assignment (10) -> single item, NO group rule created!
+        self.client.force_login(self.teacher_a)
+        self.client.post(
+            reverse("gradebook_add_component", args=[c.id]),
+            {"name": "Assignment", "category": "continuous", "max_marks": "10"},
+        )
+        # Add 2 Quizzes (each 20) -> auto-grouped into Quiz!
+        self.client.post(
+            reverse("gradebook_add_component", args=[c.id]),
+            {"name": "Quiz 1", "category": "continuous", "max_marks": "20"},
+        )
+        self.client.post(
+            reverse("gradebook_add_component", args=[c.id]),
+            {"name": "Quiz 2", "category": "continuous", "max_marks": "20"},
+        )
+        groups, _ = build_group_specs(
+            list(c.assessment_components.all()), config, get_group_rules_map(c)
+        )
+        self.assertEqual([g["key"] for g in groups], ["quiz"])  # Assignment stays single!
+
+        # Update Quiz group rule: Counts As = 20, Rule = Best 1
+        self.client.post(
+            reverse("gradebook_update_group_rule", args=[c.id, "quiz"]),
+            {"max_marks": "20", "policy": "best_1"},
+        )
+        q1 = c.assessment_components.get(name="Quiz 1")
+        q2 = c.assessment_components.get(name="Quiz 2")
+        res = calculate_student_course_summary(
+            list(c.assessment_components.all()),
+            {q1.id: Decimal("18"), q2.id: Decimal("10")},
+            config,
+            group_rules_map=get_group_rules_map(c),
+        )
+        self.assertEqual(res["group_scores"]["quiz"], Decimal("18.00"))

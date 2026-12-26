@@ -26,6 +26,9 @@ urlpatterns = [
     path("courses/", include("courses.urls")),
     path("notifications/", include("notifications.urls")),
     path("gradebook/", include("gradebook.urls")),
+    path("attendance/", include("attendance.urls")),
+    path("quiz/", include("quiz.urls")),
+    path("calendar/", include("classcalendar.urls")),
     path("", views.home, name="home"),
 ]
 

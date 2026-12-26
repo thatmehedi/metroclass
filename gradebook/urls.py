@@ -18,14 +18,29 @@ urlpatterns = [
         name="gradebook_update_config",
     ),
     path(
+        "course/<int:course_id>/group-rule/<str:group_key>/",
+        views.update_group_rule,
+        name="gradebook_update_group_rule",
+    ),
+    path(
         "course/<int:course_id>/components/add/",
         views.add_component,
         name="gradebook_add_component",
     ),
     path(
+        "course/<int:course_id>/components/reorder/",
+        views.reorder_components,
+        name="gradebook_reorder_components",
+    ),
+    path(
         "components/<int:component_id>/toggle-publish/",
         views.toggle_component_publish,
         name="gradebook_toggle_publish",
+    ),
+    path(
+        "components/<int:component_id>/toggle-ct/",
+        views.toggle_component_ct_include,
+        name="gradebook_toggle_ct",
     ),
     path(
         "components/<int:component_id>/delete/",

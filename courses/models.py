@@ -212,6 +212,19 @@ class Assignment(models.Model):
         upload_to="assignment_resources/", blank=True, null=True
     )
     resource_link = models.URLField(blank=True)
+    max_marks = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("10.00"),
+        validators=[MinValueValidator(Decimal("1.00"))],
+    )
+    grade_component = models.OneToOneField(
+        "gradebook.AssessmentComponent",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="linked_assignment",
+    )
     due_date = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
 

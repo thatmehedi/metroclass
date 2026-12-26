@@ -214,7 +214,7 @@ def course_detail(request, course_id):
         return redirect("dashboard")
 
     announcements = course.announcements.select_related("author")
-    assignments = course.assignments.all()
+    assignments = course.assignments.select_related("grade_component")
     if request.user.role == "student":
         assignments = add_student_submission_status(assignments, request.user)
     materials = course.study_materials.select_related("uploaded_by")
@@ -232,11 +232,28 @@ def course_detail(request, course_id):
     pending_confirm_count = len(enrollments) - confirmed_count
 
     from gradebook.views import build_course_marks_context
+    from attendance.services import build_course_attendance_context
+    from quiz.models import QuizQuestion
+
+    quizzes_qs = course.quizzes.select_related("grade_component").prefetch_related("questions", "submissions")
+    if request.user.role == "student":
+        quizzes_qs = quizzes_qs.filter(is_published=True)
+    quizzes = list(quizzes_qs)
+    for qz in quizzes:
+        q_items = list(qz.questions.all())
+        qz.mcq_count = sum(1 for item in q_items if item.question_type == QuizQuestion.MCQ)
+        qz.written_count = sum(1 for item in q_items if item.question_type == QuizQuestion.WRITTEN)
+        subs = list(qz.submissions.all())
+        if request.user.role == "student":
+            qz.student_submission = next((s for s in subs if s.student_id == request.user.id), None)
+        else:
+            qz.submitted_count = len(subs)
 
     context = {
         "course": course,
         "announcements": announcements,
         "assignments": assignments,
+        "quizzes": quizzes,
         "materials": materials,
         "enrollments": enrollments,
         "student_enrollment": student_enrollment,
@@ -246,6 +263,7 @@ def course_detail(request, course_id):
         "active_tab": request.GET.get("tab", "stream"),
     }
     context.update(build_course_marks_context(course, request.user))
+    context.update(build_course_attendance_context(course, request.user))
     return render(request, "courses/course_detail.html", context)
 
 
@@ -515,15 +533,50 @@ def create_assignment(request, course_id):
             assignment.course = course
             assignment.created_by = request.user
             assignment.save()
-            messages.success(request, "Assignment created successfully.")
+            from gradebook.grading import (
+                SEMESTER_FIXED_MAX,
+                calculate_semester_allocation,
+                create_or_update_linked_component,
+                ensure_course_grading_setup,
+                get_group_rules_map,
+            )
+
+            comp = create_or_update_linked_component(
+                assignment, "Assignment", assignment.max_marks
+            )
+            sem_alloc = calculate_semester_allocation(
+                list(course.assessment_components.all()),
+                ensure_course_grading_setup(course),
+                get_group_rules_map(course),
+            )
+            max_lbl = f"{comp.max_marks.normalize():f}"
+            if sem_alloc > SEMESTER_FIXED_MAX:
+                messages.warning(
+                    request,
+                    f"Assignment created and linked as '{comp.name}' ({max_lbl} marks). "
+                    f"Note: Semester total is now {sem_alloc:.2f} / 60 — adjust 'Counts As' or marks in the Marks tab.",
+                )
+            else:
+                messages.success(
+                    request,
+                    f"Assignment created and linked to Marks as '{comp.name}' ({max_lbl} marks).",
+                )
             return redirect("course_detail", course_id=course.id)
     else:
         form = AssignmentForm()
 
+    from gradebook.grading import ensure_course_grading_setup, next_numbered_component_name
+
+    ensure_course_grading_setup(course)
+    next_assignment_label = next_numbered_component_name(course, "Assignment")
     return render(
         request,
         "courses/create_assignment.html",
-        {"course": course, "form": form},
+        {
+            "course": course,
+            "form": form,
+            "next_assignment_label": next_assignment_label,
+        },
     )
 
 
@@ -545,10 +598,38 @@ def quick_assignment(request):
                 course=form.cleaned_data["course"],
                 created_by=request.user,
                 title=form.cleaned_data["title"],
+                max_marks=form.cleaned_data["max_marks"],
                 instructions=form.cleaned_data["instructions"],
                 due_date=form.cleaned_data["due_date"],
             )
-            messages.success(request, "Assignment created successfully.")
+            from gradebook.grading import (
+                SEMESTER_FIXED_MAX,
+                calculate_semester_allocation,
+                create_or_update_linked_component,
+                ensure_course_grading_setup,
+                get_group_rules_map,
+            )
+
+            comp = create_or_update_linked_component(
+                assignment, "Assignment", assignment.max_marks
+            )
+            sem_alloc = calculate_semester_allocation(
+                list(assignment.course.assessment_components.all()),
+                ensure_course_grading_setup(assignment.course),
+                get_group_rules_map(assignment.course),
+            )
+            max_lbl = f"{comp.max_marks.normalize():f}"
+            if sem_alloc > SEMESTER_FIXED_MAX:
+                messages.warning(
+                    request,
+                    f"Assignment created and linked as '{comp.name}' ({max_lbl} marks). "
+                    f"Note: Semester total is now {sem_alloc:.2f} / 60 — adjust 'Counts As' or marks in the Marks tab.",
+                )
+            else:
+                messages.success(
+                    request,
+                    f"Assignment created and linked to Marks as '{comp.name}' ({max_lbl} marks).",
+                )
             return redirect("assignment_detail", assignment_id=assignment.id)
     else:
         form = QuickAssignmentForm(
@@ -575,7 +656,12 @@ def edit_assignment(request, assignment_id):
         form = AssignmentForm(request.POST, request.FILES, instance=assignment)
 
         if form.is_valid():
-            form.save()
+            assignment = form.save()
+            from gradebook.grading import create_or_update_linked_component
+
+            create_or_update_linked_component(
+                assignment, "Assignment", assignment.max_marks
+            )
             messages.success(request, "Assignment updated successfully.")
             return redirect("assignment_detail", assignment_id=assignment.id)
     else:
@@ -601,8 +687,25 @@ def delete_assignment(request, assignment_id):
         return redirect("course_detail", course_id=course.id)
 
     if request.method == "POST":
+        comp_name = assignment.grade_component.name if assignment.grade_component_id else None
+        from gradebook.grading import delete_linked_component
+
+        removed_comp = delete_linked_component(
+            assignment, has_submissions=assignment.submissions.exists()
+        )
         assignment.delete()
-        messages.success(request, "Assignment deleted successfully.")
+        if removed_comp and comp_name:
+            messages.success(
+                request,
+                f"Assignment deleted. '{comp_name}' was unused and freed up for the next assignment.",
+            )
+        elif comp_name:
+            messages.success(
+                request,
+                f"Assignment deleted. '{comp_name}' marks column was kept safe.",
+            )
+        else:
+            messages.success(request, "Assignment deleted successfully.")
         return redirect("course_detail", course_id=course.id)
 
     return redirect("assignment_detail", assignment_id=assignment.id)
@@ -740,15 +843,25 @@ def grade_submission(request, submission_id):
         return redirect("dashboard")
 
     if request.method == "POST":
-        form = GradeSubmissionForm(request.POST, instance=submission)
+        form = GradeSubmissionForm(
+            request.POST, instance=submission, max_marks=assignment.max_marks
+        )
         if form.is_valid():
             graded_submission = form.save(commit=False)
             graded_submission.graded_at = timezone.now()
             graded_submission.save()
+            if assignment.grade_component_id:
+                from gradebook.grading import sync_linked_mark
+
+                sync_linked_mark(
+                    assignment.grade_component,
+                    graded_submission.student,
+                    graded_submission.score,
+                )
             messages.success(request, "Marks and feedback have been saved.")
             return redirect("view_submissions", assignment_id=assignment.id)
     else:
-        form = GradeSubmissionForm(instance=submission)
+        form = GradeSubmissionForm(instance=submission, max_marks=assignment.max_marks)
 
     return render(
         request,
