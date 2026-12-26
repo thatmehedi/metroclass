@@ -2,6 +2,9 @@
 {% if user.is_authenticated %}
   {% include "courses/_hub_topbar.html" %}
 {% else %}
+  <link rel="icon" type="image/png" href="{% static 'core/images/logofortab.png' %}?v=1">
+  <link rel="shortcut icon" type="image/png" href="{% static 'core/images/logofortab.png' %}?v=1">
+  <link rel="apple-touch-icon" href="{% static 'core/images/logofortab.png' %}?v=1">
   <link rel="stylesheet" href="{% static 'core/css/metro-clean.css' %}?v=clean-20261227b">
   <script>
     (function () {
