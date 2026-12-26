@@ -44,7 +44,7 @@
                 <article class="hub-summary-card mt-3">
                     <h2 class="h4 fw-bold mb-3">Teacher Resources</h2>
                     <div class="d-flex flex-wrap gap-2">
-                        {% if assignment.resource_file %}<a href="{{ assignment.resource_file.url }}" class="btn btn-outline-secondary" target="_blank">Download Attachment</a>{% endif %}
+                        {% if assignment.resource_file %}{% if assignment.resource_file.name|lower|slice:"-4:" == ".pdf" %}<a href="{% url 'pdf_preview' 'assignment' assignment.id %}" class="btn hub-primary-button">Preview PDF</a>{% endif %}<a href="{{ assignment.resource_file.url }}" class="btn btn-outline-secondary" target="_blank">Download Attachment</a>{% endif %}
                         {% if assignment.resource_link %}<a href="{{ assignment.resource_link }}" class="btn btn-outline-secondary" target="_blank" rel="noopener">Open Resource Link</a>{% endif %}
                     </div>
                 </article>
@@ -59,7 +59,12 @@
             {% elif submission %}
                 <article class="hub-summary-card mt-4">
                     <h2 class="h4 fw-bold mb-3">Your Submission</h2>
-                    <p><a href="{{ submission.file.url }}" target="_blank">Open submitted file</a></p>
+                    <p class="d-flex flex-wrap gap-2">
+                        {% if submission.file.name|lower|slice:"-4:" == ".pdf" %}
+                            <a href="{% url 'pdf_preview' 'submission' submission.id %}" class="btn btn-sm hub-primary-button">Preview PDF</a>
+                        {% endif %}
+                        <a href="{{ submission.file.url }}" class="btn btn-sm btn-outline-secondary" target="_blank">Open submitted file</a>
+                    </p>
                     {% if submission.comment %}<p>{{ submission.comment }}</p>{% endif %}
                     <p class="text-muted small mb-0">Last updated: {{ submission.updated_at|date:"M d, Y, g:i A" }}</p>
                 </article>

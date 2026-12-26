@@ -21,7 +21,7 @@
 
                 <section class="hub-form-card">
                     <div class="hub-info-row">
-                        <div><strong>Submitted file:</strong> <a href="{{ submission.file.url }}" target="_blank">Open submitted file</a></div>
+                        <div class="d-flex flex-wrap align-items-center gap-2"><strong>Submitted file:</strong> {% if submission.file.name|lower|slice:"-4:" == ".pdf" %}<a href="{% url 'pdf_preview' 'submission' submission.id %}" class="btn btn-sm hub-primary-button">Preview PDF</a>{% endif %}<a href="{{ submission.file.url }}" class="btn btn-sm btn-outline-secondary" target="_blank">Open submitted file</a></div>
                         {% if submission.comment %}<div class="mt-2"><strong>Student note:</strong> {{ submission.comment }}</div>{% endif %}
                     </div>
                     <form method="post">

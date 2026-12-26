@@ -29,6 +29,8 @@ urlpatterns = [
     path("attendance/", include("attendance.urls")),
     path("quiz/", include("quiz.urls")),
     path("calendar/", include("classcalendar.urls")),
+    path("search/", views.global_search, name="global_search"),
+    path("preview/<str:kind>/<int:obj_id>/", views.pdf_preview, name="pdf_preview"),
     path("", views.home, name="home"),
 ]
 

@@ -1,0 +1,200 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>{{ title }} | PDF Preview | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        <div class="mc-pdf-header">
+          <div class="mc-pdf-header-left">
+            <a href="{{ back_url }}" class="btn btn-sm btn-outline-secondary mb-2">&larr; Back</a>
+            <p class="hub-eyebrow mb-0">{{ subtitle }}</p>
+            <h1 class="hub-heading mb-0">{{ title }}</h1>
+          </div>
+          <div class="mc-pdf-header-actions">
+            <a href="{{ file_url }}" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">Open Tab</a>
+            <a href="{{ file_url }}" class="btn btn-sm hub-primary-button" download>Download</a>
+          </div>
+        </div>
+
+        {% if is_pdf %}
+          <section class="mc-panel mc-pdf-shell">
+            <div class="mc-pdf-toolbar">
+              <div class="mc-pdf-ctrl-group">
+                <button type="button" class="mc-pdf-btn" id="mcPdfPrev" aria-label="Previous page" disabled>
+                  <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <span class="mc-pdf-page-pill" id="mcPdfPageInfo">Loading...</span>
+                <button type="button" class="mc-pdf-btn" id="mcPdfNext" aria-label="Next page" disabled>
+                  <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+                </button>
+              </div>
+
+              <div class="mc-pdf-ctrl-group">
+                <button type="button" class="mc-pdf-btn" id="mcPdfZoomOut" aria-label="Zoom out">
+                  <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+                </button>
+                <button type="button" class="mc-pdf-zoom-pill" id="mcPdfZoomFit" title="Fit to width">Fit</button>
+                <button type="button" class="mc-pdf-btn" id="mcPdfZoomIn" aria-label="Zoom in">
+                  <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="mc-pdf-stage" id="mcPdfStage">
+              <div class="mc-pdf-canvas-wrap">
+                <canvas id="mcPdfCanvas" class="mc-pdf-canvas"></canvas>
+              </div>
+              <div class="mc-pdf-fallback" id="mcPdfFallback" hidden>
+                <p class="mb-2 fw-semibold">Could not preview this PDF inline.</p>
+                <a href="{{ file_url }}" class="btn btn-sm hub-primary-button" download>Download {{ filename }}</a>
+              </div>
+            </div>
+          </section>
+
+          <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+          <script>
+            (function () {
+              const fileUrl = "{{ file_url|escapejs }}";
+              const canvas = document.getElementById("mcPdfCanvas");
+              const stage = document.getElementById("mcPdfStage");
+              const fallback = document.getElementById("mcPdfFallback");
+              const prevBtn = document.getElementById("mcPdfPrev");
+              const nextBtn = document.getElementById("mcPdfNext");
+              const pageInfo = document.getElementById("mcPdfPageInfo");
+              const zoomOut = document.getElementById("mcPdfZoomOut");
+              const zoomIn = document.getElementById("mcPdfZoomIn");
+              const zoomFit = document.getElementById("mcPdfZoomFit");
+
+              function showFallback() {
+                canvas.hidden = true;
+                fallback.hidden = false;
+                pageInfo.textContent = "Unavailable";
+              }
+
+              if (!window.pdfjsLib) {
+                showFallback();
+                return;
+              }
+
+              pdfjsLib.GlobalWorkerOptions.workerSrc =
+                "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+              let pdfDoc = null;
+              let pageNum = 1;
+              let zoom = 1.0; // 1.0 = exact fit to container width
+              let rendering = false;
+              let pendingPage = null;
+
+              function renderPage(num) {
+                if (!pdfDoc) return;
+                rendering = true;
+                pdfDoc.getPage(num).then(function (page) {
+                  const stageWidth = Math.max(stage.clientWidth - 28, 220);
+                  const baseVp = page.getViewport({ scale: 1 });
+                  // Always fit cleanly inside the visible container width when zoom === 1.0.
+                  const fitScale = Math.min(stageWidth / baseVp.width, 1.45);
+                  const viewport = page.getViewport({ scale: fitScale * zoom });
+                  const ctx = canvas.getContext("2d");
+                  const ratio = window.devicePixelRatio || 1;
+                  canvas.width = Math.floor(viewport.width * ratio);
+                  canvas.height = Math.floor(viewport.height * ratio);
+                  canvas.style.width = Math.floor(viewport.width) + "px";
+                  canvas.style.height = Math.floor(viewport.height) + "px";
+                  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+                  page.render({ canvasContext: ctx, viewport: viewport }).promise.then(function () {
+                    rendering = false;
+                    if (pendingPage !== null) {
+                      const next = pendingPage;
+                      pendingPage = null;
+                      renderPage(next);
+                    }
+                  });
+                }).catch(showFallback);
+
+                pageInfo.textContent = num + " / " + pdfDoc.numPages;
+                zoomFit.textContent = zoom === 1.0 ? "Fit" : Math.round(zoom * 100) + "%";
+                prevBtn.disabled = num <= 1;
+                nextBtn.disabled = num >= pdfDoc.numPages;
+              }
+
+              function queueRender(num) {
+                if (rendering) pendingPage = num;
+                else renderPage(num);
+              }
+
+              prevBtn.addEventListener("click", () => {
+                if (!pdfDoc || pageNum <= 1) return;
+                pageNum -= 1;
+                queueRender(pageNum);
+              });
+              nextBtn.addEventListener("click", () => {
+                if (!pdfDoc || pageNum >= pdfDoc.numPages) return;
+                pageNum += 1;
+                queueRender(pageNum);
+              });
+              zoomOut.addEventListener("click", () => {
+                if (!pdfDoc || zoom <= 0.6) return;
+                zoom = Math.round((zoom - 0.2) * 10) / 10;
+                queueRender(pageNum);
+              });
+              zoomIn.addEventListener("click", () => {
+                if (!pdfDoc || zoom >= 2.2) return;
+                zoom = Math.round((zoom + 0.2) * 10) / 10;
+                queueRender(pageNum);
+              });
+              zoomFit.addEventListener("click", () => {
+                if (!pdfDoc) return;
+                zoom = 1.0;
+                stage.scrollLeft = 0;
+                queueRender(pageNum);
+              });
+
+              document.addEventListener("keydown", (e) => {
+                if (!pdfDoc || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+                if (e.key === "ArrowLeft" && pageNum > 1) {
+                  pageNum -= 1;
+                  queueRender(pageNum);
+                } else if (e.key === "ArrowRight" && pageNum < pdfDoc.numPages) {
+                  pageNum += 1;
+                  queueRender(pageNum);
+                }
+              });
+
+              let resizeTimer = null;
+              window.addEventListener("resize", () => {
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(() => {
+                  if (pdfDoc) queueRender(pageNum);
+                }, 140);
+              });
+
+              pdfjsLib.getDocument(fileUrl).promise.then(function (doc) {
+                pdfDoc = doc;
+                renderPage(pageNum);
+              }).catch(showFallback);
+            })();
+          </script>
+        {% else %}
+          <section class="mc-panel text-center py-5">
+            <h2 class="h5 fw-bold mb-2">{{ filename }}</h2>
+            <p class="small mc-muted mb-3">Inline preview is available for PDF files. Download to view this file.</p>
+            <a href="{{ file_url }}" class="btn hub-primary-button" download>Download {{ filename }}</a>
+          </section>
+        {% endif %}
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+</body>
+</html>

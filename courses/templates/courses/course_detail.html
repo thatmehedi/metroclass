@@ -105,7 +105,7 @@
                     <article class="course-lecture-card">
                         <span class="course-lecture-number">{{ forloop.counter|stringformat:"02d" }}</span>
                         <div class="course-work-content"><h3>{{ material.title }}</h3><p>Uploaded by {{ material.uploaded_by.display_name }} on {{ material.uploaded_at|date:"M d, Y" }}</p><small>{% if material.file %}File lecture{% else %}Online link{% endif %}</small></div>
-                        <div class="course-lecture-links">{% if material.file %}<a href="{{ material.file.url }}" class="btn btn-sm btn-outline-secondary" target="_blank">Download</a>{% endif %}{% if material.external_link %}<a href="{{ material.external_link }}" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">Open Link</a>{% endif %}</div>
+                        <div class="course-lecture-links">{% if material.file %}{% if material.file.name|lower|slice:"-4:" == ".pdf" %}<a href="{% url 'pdf_preview' 'material' material.id %}" class="btn btn-sm hub-primary-button">Preview</a>{% endif %}<a href="{{ material.file.url }}" class="btn btn-sm btn-outline-secondary" target="_blank">Download</a>{% endif %}{% if material.external_link %}<a href="{{ material.external_link }}" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">Open Link</a>{% endif %}</div>
                         {% if user.role == "teacher" %}<div class="course-work-controls"><a href="{% url 'edit_material' material.id %}">Edit</a><form action="{% url 'delete_material' material.id %}" method="post" onsubmit="return confirm('Delete this lecture?');">{% csrf_token %}<button type="submit">Delete</button></form></div>{% endif %}
                     </article>
                 {% empty %}

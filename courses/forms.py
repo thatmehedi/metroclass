@@ -1,10 +1,31 @@
 from datetime import timedelta
 from decimal import Decimal
+import os
 
 from django import forms
 from django.utils import timezone
 
 from .models import Announcement, Assignment, Course, CourseGroup, StudyMaterial, Submission
+
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
+BLOCKED_UPLOAD_EXTENSIONS = {
+    ".html", ".htm", ".xhtml", ".svg", ".xml",
+    ".js", ".mjs", ".php", ".py", ".sh",
+    ".bat", ".cmd", ".exe", ".msi", ".vbs", ".ps1", ".jar",
+}
+
+
+def _validate_uploaded_file(uploaded_file):
+    if not uploaded_file:
+        return uploaded_file
+    ext = os.path.splitext(uploaded_file.name or "")[1].lower()
+    if ext in BLOCKED_UPLOAD_EXTENSIONS:
+        raise forms.ValidationError(
+            f"'{ext}' files are blocked for security. Upload a PDF, document, slide, image, or zip instead."
+        )
+    if uploaded_file.size and uploaded_file.size > MAX_UPLOAD_BYTES:
+        raise forms.ValidationError("File size must be 15 MB or smaller.")
+    return uploaded_file
 
 
 class CourseForm(forms.ModelForm):
@@ -279,6 +300,9 @@ class AssignmentForm(forms.ModelForm):
             "%Y-%m-%dT%H:%M"
         )
 
+    def clean_resource_file(self):
+        return _validate_uploaded_file(self.cleaned_data.get("resource_file"))
+
     def clean_due_date(self):
         due_date = self.cleaned_data["due_date"]
 
@@ -344,6 +368,9 @@ class QuickAssignmentForm(forms.Form):
             "%Y-%m-%dT%H:%M"
         )
 
+    def clean_resource_file(self):
+        return _validate_uploaded_file(self.cleaned_data.get("resource_file"))
+
     def clean_due_date(self):
         due_date = self.cleaned_data["due_date"]
         if due_date <= timezone.now():
@@ -365,6 +392,9 @@ class SubmissionForm(forms.ModelForm):
                 }
             ),
         }
+
+    def clean_file(self):
+        return _validate_uploaded_file(self.cleaned_data.get("file"))
 
 
 class GradeSubmissionForm(forms.ModelForm):
@@ -426,6 +456,9 @@ class StudyMaterialForm(forms.ModelForm):
                 }
             ),
         }
+
+    def clean_file(self):
+        return _validate_uploaded_file(self.cleaned_data.get("file"))
 
     def clean(self):
         cleaned_data = super().clean()

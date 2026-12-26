@@ -1,0 +1,168 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}?v=mobile-layout-20260823c">
+  <title>Search | MetroClass</title>
+</head>
+<body class="hub-page d-flex flex-column">
+  {% include "courses/_hub_topbar.html" %}
+  <div class="hub-layout flex-grow-1">
+    {% include "courses/_hub_sidebar.html" with active_nav='search' %}
+    <main class="hub-main">
+      <div class="dashboard-content-wrap">
+        <p class="hub-eyebrow">SEARCH</p>
+        <h1 class="hub-heading mb-3">Search MetroClass</h1>
+
+        <section class="mc-panel mb-3">
+          <form method="get" action="{% url 'global_search' %}" class="mc-search-page-form">
+            <input
+              type="search"
+              name="q"
+              value="{{ query }}"
+              class="form-control"
+              placeholder="Search courses, lectures, announcements, assignments, quizzes, events..."
+              maxlength="100"
+              autofocus
+            >
+            <input type="hidden" name="type" value="{{ active_type }}">
+            <button type="submit" class="btn hub-primary-button">Search</button>
+          </form>
+
+          {% if query %}
+            <div class="mc-search-tabs mt-3">
+              <a href="{% url 'global_search' %}?q={{ query|urlencode }}&type=all" class="mc-search-tab {% if active_type == 'all' %}is-active{% endif %}">All <span>{{ total_count }}</span></a>
+              <a href="{% url 'global_search' %}?q={{ query|urlencode }}&type=courses" class="mc-search-tab {% if active_type == 'courses' %}is-active{% endif %}">Courses <span>{{ counts.courses }}</span></a>
+              <a href="{% url 'global_search' %}?q={{ query|urlencode }}&type=assignments" class="mc-search-tab {% if active_type == 'assignments' %}is-active{% endif %}">Assignments <span>{{ counts.assignments }}</span></a>
+              <a href="{% url 'global_search' %}?q={{ query|urlencode }}&type=quizzes" class="mc-search-tab {% if active_type == 'quizzes' %}is-active{% endif %}">Quizzes <span>{{ counts.quizzes }}</span></a>
+              <a href="{% url 'global_search' %}?q={{ query|urlencode }}&type=materials" class="mc-search-tab {% if active_type == 'materials' %}is-active{% endif %}">Lectures <span>{{ counts.materials }}</span></a>
+              <a href="{% url 'global_search' %}?q={{ query|urlencode }}&type=announcements" class="mc-search-tab {% if active_type == 'announcements' %}is-active{% endif %}">Updates <span>{{ counts.announcements }}</span></a>
+              <a href="{% url 'global_search' %}?q={{ query|urlencode }}&type=events" class="mc-search-tab {% if active_type == 'events' %}is-active{% endif %}">Events <span>{{ counts.events }}</span></a>
+            </div>
+          {% endif %}
+        </section>
+
+        {% if not query %}
+          <section class="mc-panel text-center py-5">
+            <p class="mb-0 mc-muted">Type a keyword to search across your courses, lectures, assignments, quizzes, updates, and calendar events.</p>
+          </section>
+        {% elif total_count == 0 %}
+          <section class="mc-panel text-center py-5">
+            <h2 class="h6 fw-bold mb-1">No results for "{{ query }}"</h2>
+            <p class="small mc-muted mb-0">Try a shorter word or check spelling.</p>
+          </section>
+        {% else %}
+          <div class="d-flex flex-column gap-3">
+            {% if results.courses and active_type == 'all' or results.courses and active_type == 'courses' %}
+              <section class="mc-panel">
+                <h2 class="h6 fw-bold mb-3">Courses <span class="mc-muted fw-normal">({{ counts.courses }})</span></h2>
+                <div class="d-flex flex-column gap-2">
+                  {% for c in results.courses %}
+                    <a href="{% url 'course_detail' c.id %}" class="mc-search-item">
+                      <span class="mc-course-dot" style="background:{{ c.accent_color }};"></span>
+                      <div class="flex-grow-1 min-w-0">
+                        <strong>{{ c.title }}</strong>
+                        <small class="d-block mc-muted">{% if c.subject_code %}{{ c.subject_code }}{% endif %}{% if c.semester %} &middot; Sem {{ c.semester }}{% endif %}{% if c.is_archived %} &middot; Completed{% endif %}</small>
+                      </div>
+                      <span class="mc-pill mc-pill-info">Course</span>
+                    </a>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
+
+            {% if results.assignments and active_type == 'all' or results.assignments and active_type == 'assignments' %}
+              <section class="mc-panel">
+                <h2 class="h6 fw-bold mb-3">Assignments <span class="mc-muted fw-normal">({{ counts.assignments }})</span></h2>
+                <div class="d-flex flex-column gap-2">
+                  {% for a in results.assignments %}
+                    <a href="{% url 'assignment_detail' a.id %}" class="mc-search-item">
+                      <div class="flex-grow-1 min-w-0">
+                        <strong>{{ a.title }}</strong>
+                        <small class="d-block mc-muted">{{ a.course.title }} &middot; Due {{ a.due_date|date:"d/m/Y, g:i A" }}</small>
+                      </div>
+                      <span class="mc-pill mc-pill-info">{{ a.max_marks|floatformat:"-2" }} marks</span>
+                    </a>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
+
+            {% if results.quizzes and active_type == 'all' or results.quizzes and active_type == 'quizzes' %}
+              <section class="mc-panel">
+                <h2 class="h6 fw-bold mb-3">Quizzes <span class="mc-muted fw-normal">({{ counts.quizzes }})</span></h2>
+                <div class="d-flex flex-column gap-2">
+                  {% for qz in results.quizzes %}
+                    <a href="{% if is_teacher %}{% url 'quiz_results' qz.id %}{% else %}{% url 'quiz_take' qz.id %}{% endif %}" class="mc-search-item">
+                      <div class="flex-grow-1 min-w-0">
+                        <strong>{{ qz.title }}</strong>
+                        <small class="d-block mc-muted">{{ qz.course.title }} &middot; {{ qz.duration_minutes }} min</small>
+                      </div>
+                      <span class="mc-pill mc-pill-purple">Quiz</span>
+                    </a>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
+
+            {% if results.materials and active_type == 'all' or results.materials and active_type == 'materials' %}
+              <section class="mc-panel">
+                <h2 class="h6 fw-bold mb-3">Lectures &amp; Materials <span class="mc-muted fw-normal">({{ counts.materials }})</span></h2>
+                <div class="d-flex flex-column gap-2">
+                  {% for m in results.materials %}
+                    <a href="{% if m.file %}{% url 'pdf_preview' 'material' m.id %}{% else %}{% url 'course_detail' m.course_id %}{% endif %}" class="mc-search-item">
+                      <div class="flex-grow-1 min-w-0">
+                        <strong>{{ m.title }}</strong>
+                        <small class="d-block mc-muted">{{ m.course.title }} &middot; {{ m.uploaded_at|date:"d/m/Y" }}</small>
+                      </div>
+                      <span class="mc-pill mc-pill-green">{% if m.file %}File{% else %}Link{% endif %}</span>
+                    </a>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
+
+            {% if results.announcements and active_type == 'all' or results.announcements and active_type == 'announcements' %}
+              <section class="mc-panel">
+                <h2 class="h6 fw-bold mb-3">Announcements <span class="mc-muted fw-normal">({{ counts.announcements }})</span></h2>
+                <div class="d-flex flex-column gap-2">
+                  {% for an in results.announcements %}
+                    <a href="{% url 'course_detail' an.course_id %}" class="mc-search-item">
+                      <div class="flex-grow-1 min-w-0">
+                        <strong>{{ an.title }}</strong>
+                        <small class="d-block mc-muted">{{ an.course.title }} &middot; {{ an.message|truncatewords:14 }}</small>
+                      </div>
+                      <span class="mc-pill mc-pill-orange">Update</span>
+                    </a>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
+
+            {% if results.events and active_type == 'all' or results.events and active_type == 'events' %}
+              <section class="mc-panel">
+                <h2 class="h6 fw-bold mb-3">Calendar Events <span class="mc-muted fw-normal">({{ counts.events }})</span></h2>
+                <div class="d-flex flex-column gap-2">
+                  {% for ev in results.events %}
+                    <a href="{% url 'calendar_month' %}?year={{ ev.event_date.year }}&month={{ ev.event_date.month }}" class="mc-search-item">
+                      <div class="flex-grow-1 min-w-0">
+                        <strong>{{ ev.title }}</strong>
+                        <small class="d-block mc-muted">{{ ev.course.title }} &middot; {{ ev.event_date|date:"d/m/Y" }}</small>
+                      </div>
+                      <span class="mc-pill mc-pill-green">{{ ev.get_event_type_display }}</span>
+                    </a>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </main>
+  </div>
+  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+</body>
+</html>
