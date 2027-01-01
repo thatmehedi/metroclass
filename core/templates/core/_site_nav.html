@@ -21,26 +21,20 @@
       </div>
     </div>
   </nav>
-<script>
-  (function () {
-    const btn = document.getElementById("mcPublicThemeToggle");
-    if (!btn) return;
-    function syncLabel() {
-      btn.textContent =
-        document.documentElement.getAttribute("data-theme") === "dark"
-          ? "Light"
-          : "Dark";
-    }
-    syncLabel();
-    btn.addEventListener("click", function () {
-      const next =
-        document.documentElement.getAttribute("data-theme") === "dark"
-          ? "light"
-          : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      localStorage.setItem("metroclass-theme", next);
+  <script>
+    (function () {
+      const btn = document.getElementById("mcPublicThemeToggle");
+      if (!btn) return;
+      function syncLabel() {
+        btn.textContent = document.documentElement.getAttribute("data-theme") === "dark" ? "Light" : "Dark";
+      }
       syncLabel();
-    });
-  })();
-</script>
+      btn.addEventListener("click", function () {
+        const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        localStorage.setItem("metroclass-theme", next);
+        syncLabel();
+      });
+    })();
+  </script>
 {% endif %}
