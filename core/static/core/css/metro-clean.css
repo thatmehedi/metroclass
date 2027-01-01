@@ -2971,6 +2971,14 @@ body.hub-page .mc-work-icon-q {
   padding: 2px 7px !important;
   line-height: 1.2;
 }
+.mc-footer-link {
+  color: var(--mc-brand-text) !important;
+  font-weight: 600;
+  text-decoration: none;
+}
+.mc-footer-link:hover {
+  text-decoration: underline;
+}
 @media (max-width: 1120px) {
   .mc-cal-layout {
     grid-template-columns: 1fr;

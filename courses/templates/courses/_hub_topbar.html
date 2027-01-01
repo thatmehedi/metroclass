@@ -1,52 +1,195 @@
 {% load static %}
-<link rel="icon" type="image/png" href="{% static 'core/images/logofortab.png' %}?v=1">
-<link rel="shortcut icon" type="image/png" href="{% static 'core/images/logofortab.png' %}?v=1">
-<link rel="apple-touch-icon" href="{% static 'core/images/logofortab.png' %}?v=1">
-<link rel="stylesheet" href="{% static 'core/css/metro-clean.css' %}?v=clean-20261227b">
+<link
+  rel="icon"
+  type="image/png"
+  href="{% static 'core/images/logofortab.png' %}?v=1"
+/>
+<link
+  rel="shortcut icon"
+  type="image/png"
+  href="{% static 'core/images/logofortab.png' %}?v=1"
+/>
+<link
+  rel="apple-touch-icon"
+  href="{% static 'core/images/logofortab.png' %}?v=1"
+/>
+<link
+  rel="stylesheet"
+  href="{% static 'core/css/metro-clean.css' %}?v=clean-20270101a"
+/>
 <script>
   (function () {
     const saved = localStorage.getItem("metroclass-theme");
-    document.documentElement.setAttribute("data-theme", saved === "dark" ? "dark" : "light");
+    document.documentElement.setAttribute(
+      "data-theme",
+      saved === "dark" ? "dark" : "light",
+    );
   })();
 </script>
 <header class="hub-topbar d-flex align-items-center">
   <div class="d-flex align-items-center gap-2">
-    <button class="mobile-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false">&#9776;</button>
-    <a href="{% url 'dashboard' %}" class="mc-topbar-mobile-brand d-flex align-items-center text-decoration-none"><img src="{% static 'core/images/logo.png' %}" alt="MetroClass logo" class="hub-logo"></a>
+    <button
+      class="mobile-nav-toggle"
+      type="button"
+      aria-label="Open navigation"
+      aria-expanded="false"
+    >
+      &#9776;
+    </button>
+    <a
+      href="{% url 'dashboard' %}"
+      class="mc-topbar-mobile-brand d-flex align-items-center text-decoration-none"
+      ><img
+        src="{% static 'core/images/logo.png' %}"
+        alt="MetroClass logo"
+        class="hub-logo"
+    /></a>
     <div class="mc-topbar-context">
-      <span class="mc-context-pill">{% if user.role == 'teacher' %}Teacher Workspace{% else %}Student Workspace{% endif %}</span>
+      <span class="mc-context-pill"
+        >{% if user.role == 'teacher' %}Teacher Workspace{% else %}Student
+        Workspace{% endif %}</span
+      >
     </div>
   </div>
   <div class="hub-top-user d-flex align-items-center gap-2 ms-auto">
-    <form action="{% url 'global_search' %}" method="get" class="mc-topbar-search m-0">
-      <svg class="mc-topbar-search-glyph" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input type="search" name="q" value="{% if active_nav == 'search' %}{{ query }}{% endif %}" placeholder="Search courses, files..." maxlength="100" aria-label="Search MetroClass">
+    <form
+      action="{% url 'global_search' %}"
+      method="get"
+      class="mc-topbar-search m-0"
+    >
+      <svg
+        class="mc-topbar-search-glyph"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+      >
+        <circle cx="11" cy="11" r="7" />
+        <path d="M21 21l-4.35-4.35" />
+      </svg>
+      <input
+        type="search"
+        name="q"
+        value="{% if active_nav == 'search' %}{{ query }}{% endif %}"
+        placeholder="Search courses, files..."
+        maxlength="100"
+        aria-label="Search MetroClass"
+      />
     </form>
-    <button type="button" class="mc-icon-btn mc-topbar-search-icon" id="mcMobileSearchToggle" title="Search" aria-label="Search" aria-expanded="false">
-      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+    <button
+      type="button"
+      class="mc-icon-btn mc-topbar-search-icon"
+      id="mcMobileSearchToggle"
+      title="Search"
+      aria-label="Search"
+      aria-expanded="false"
+    >
+      <svg
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+      >
+        <circle cx="11" cy="11" r="7" />
+        <path d="M21 21l-4.35-4.35" />
+      </svg>
     </button>
-    <button type="button" class="mc-theme-toggle" id="mcThemeToggle" title="Switch Light / Dark theme">Dark</button>
-    <a href="{% url 'notification_list' %}" class="mc-icon-btn" title="Notifications" aria-label="Notifications">
-      <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-      {% if unread_notifications_count > 0 %}<span class="mc-bell-dot"></span>{% endif %}
+    <button
+      type="button"
+      class="mc-theme-toggle"
+      id="mcThemeToggle"
+      title="Switch Light / Dark theme"
+    >
+      Dark
+    </button>
+    <a
+      href="{% url 'notification_list' %}"
+      class="mc-icon-btn"
+      title="Notifications"
+      aria-label="Notifications"
+    >
+      <svg
+        width="17"
+        height="17"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+      >
+        <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+      </svg>
+      {% if unread_notifications_count > 0 %}<span class="mc-bell-dot"></span>{%
+      endif %}
     </a>
     {% if user.role == 'teacher' %}
-      <a href="{% url 'create_course' %}" class="btn btn-sm hub-primary-button mc-topbar-cta">+ Create Course</a>
+    <a
+      href="{% url 'create_course' %}"
+      class="btn btn-sm hub-primary-button mc-topbar-cta"
+      >+ Create Course</a
+    >
     {% else %}
-      <a href="{% url 'join_course' %}" class="btn btn-sm hub-primary-button mc-topbar-cta">+ Join Course</a>
+    <a
+      href="{% url 'join_course' %}"
+      class="btn btn-sm hub-primary-button mc-topbar-cta"
+      >+ Join Course</a
+    >
     {% endif %}
-    <form action="{% url 'logout' %}" method="post" class="m-0">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary mc-signout-btn">Sign Out</button></form>
+    <form action="{% url 'logout' %}" method="post" class="m-0">
+      {% csrf_token %}<button
+        type="submit"
+        class="btn btn-sm btn-outline-secondary mc-signout-btn"
+      >
+        Sign Out
+      </button>
+    </form>
   </div>
 </header>
 <div class="mc-mobile-search-drawer" id="mcMobileSearchDrawer" hidden>
-  <form action="{% url 'global_search' %}" method="get" class="mc-mobile-search-form">
-    <svg class="mc-topbar-search-glyph" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-    <input type="search" name="q" value="{% if active_nav == 'search' %}{{ query }}{% endif %}" placeholder="Search courses, lectures, quizzes..." maxlength="100" aria-label="Search MetroClass">
+  <form
+    action="{% url 'global_search' %}"
+    method="get"
+    class="mc-mobile-search-form"
+  >
+    <svg
+      class="mc-topbar-search-glyph"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      viewBox="0 0 24 24"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="M21 21l-4.35-4.35" />
+    </svg>
+    <input
+      type="search"
+      name="q"
+      value="{% if active_nav == 'search' %}{{ query }}{% endif %}"
+      placeholder="Search courses, lectures, quizzes..."
+      maxlength="100"
+      aria-label="Search MetroClass"
+    />
     <button type="submit" class="btn btn-sm hub-primary-button">Search</button>
-    <button type="button" class="mc-mobile-search-close" id="mcMobileSearchClose" aria-label="Close search">&times;</button>
+    <button
+      type="button"
+      class="mc-mobile-search-close"
+      id="mcMobileSearchClose"
+      aria-label="Close search"
+    >
+      &times;
+    </button>
   </form>
 </div>
-<script src="{% static 'core/js/metro-datetime.js' %}?v=clean-20261226w" defer></script>
+<script
+  src="{% static 'core/js/metro-datetime.js' %}?v=clean-20261226w"
+  defer
+></script>
 <script>
   (function () {
     const sToggle = document.getElementById("mcMobileSearchToggle");
@@ -80,12 +223,14 @@
     const btn = document.getElementById("mcThemeToggle");
     if (!btn) return;
     function syncLabel() {
-      const dark = document.documentElement.getAttribute("data-theme") === "dark";
+      const dark =
+        document.documentElement.getAttribute("data-theme") === "dark";
       btn.textContent = dark ? "Light" : "Dark";
     }
     syncLabel();
     btn.addEventListener("click", function () {
-      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const isDark =
+        document.documentElement.getAttribute("data-theme") === "dark";
       const next = isDark ? "light" : "dark";
       document.documentElement.setAttribute("data-theme", next);
       localStorage.setItem("metroclass-theme", next);

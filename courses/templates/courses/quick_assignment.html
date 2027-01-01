@@ -14,6 +14,6 @@
     {% include "courses/_hub_sidebar.html" with active_nav="overview" %}
     <main class="hub-main"><section class="hub-form-page"><a href="{% url 'dashboard' %}" class="btn btn-sm btn-outline-secondary hub-back-link">← Back to Overview</a><p class="hub-eyebrow">TEACHER TOOL</p><h1 class="hub-heading">Quick Assignment</h1><p class="hub-subtitle">Your most recently created course is selected. Change it only when needed.</p><div class="hub-form-card"><form method="post">{% csrf_token %}{% for field in form %}<div class="mb-3"><label for="{{ field.id_for_label }}" class="form-label fw-semibold">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>{% endfor %}<button type="submit" class="btn hub-primary-button w-100">Create Assignment</button></form></div></section></main>
   </div>
-  <footer class="hub-footer">&copy; 2026 MetroClass. Classroom management made simple.</footer>
+  <footer class="hub-footer">&copy; 2027 MetroClass. Classroom management made simple. &middot; Built by <a href="https://github.com/thatmehedi" target="_blank" rel="noopener" class="mc-footer-link">thatmehedi</a></footer>
 </body>
 </html>

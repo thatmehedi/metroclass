@@ -2,10 +2,7 @@
 {% if user.is_authenticated %}
   {% include "courses/_hub_topbar.html" %}
 {% else %}
-  <link rel="icon" type="image/png" href="{% static 'core/images/logofortab.png' %}?v=1">
-  <link rel="shortcut icon" type="image/png" href="{% static 'core/images/logofortab.png' %}?v=1">
-  <link rel="apple-touch-icon" href="{% static 'core/images/logofortab.png' %}?v=1">
-  <link rel="stylesheet" href="{% static 'core/css/metro-clean.css' %}?v=clean-20261227b">
+  <link rel="stylesheet" href="{% static 'core/css/metro-clean.css' %}?v=clean-20270101a">
   <script>
     (function () {
       const saved = localStorage.getItem("metroclass-theme");
@@ -24,20 +21,26 @@
       </div>
     </div>
   </nav>
-  <script>
-    (function () {
-      const btn = document.getElementById("mcPublicThemeToggle");
-      if (!btn) return;
-      function syncLabel() {
-        btn.textContent = document.documentElement.getAttribute("data-theme") === "dark" ? "Light" : "Dark";
-      }
+<script>
+  (function () {
+    const btn = document.getElementById("mcPublicThemeToggle");
+    if (!btn) return;
+    function syncLabel() {
+      btn.textContent =
+        document.documentElement.getAttribute("data-theme") === "dark"
+          ? "Light"
+          : "Dark";
+    }
+    syncLabel();
+    btn.addEventListener("click", function () {
+      const next =
+        document.documentElement.getAttribute("data-theme") === "dark"
+          ? "light"
+          : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("metroclass-theme", next);
       syncLabel();
-      btn.addEventListener("click", function () {
-        const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-        document.documentElement.setAttribute("data-theme", next);
-        localStorage.setItem("metroclass-theme", next);
-        syncLabel();
-      });
-    })();
-  </script>
+    });
+  })();
+</script>
 {% endif %}
