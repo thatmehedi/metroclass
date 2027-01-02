@@ -33,6 +33,7 @@ urlpatterns = [
     path("calendar/", include("classcalendar.urls")),
     path("search/", views.global_search, name="global_search"),
     path("preview/<str:kind>/<int:obj_id>/", views.pdf_preview, name="pdf_preview"),
+    path("preview/<str:kind>/<int:obj_id>/file/", views.pdf_file_stream, name="pdf_file_stream"),
     path("", views.home, name="home"),
 ]
 

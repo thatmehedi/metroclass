@@ -104,12 +104,20 @@ class PdfPreviewAndSearchTests(TestCase):
             file=SimpleUploadedFile("student_a.pdf", b"%PDF-1.4\n%ans", content_type="application/pdf"),
         )
 
-        # Enrolled student A sees PDF.js viewer for lecture, assignment, and own submission
+        # Enrolled student A sees PDF.js viewer & can stream PDF bytes even with DEBUG=False
         self.client.force_login(self.student_a)
         for kind, obj_id in [("material", mat_pdf.id), ("assignment", assignment.id), ("submission", sub_a.id)]:
             r = self.client.get(reverse("pdf_preview", args=[kind, obj_id]))
             self.assertEqual(r.status_code, 200)
             self.assertContains(r, "pdf.min.js")
+            stream = self.client.get(reverse("pdf_file_stream", args=[kind, obj_id]))
+            self.assertEqual(stream.status_code, 200)
+            self.assertEqual(stream["Content-Type"], "application/pdf")
+            stream.close()
+
+        # Student B CANNOT stream Student A's submission
+        self.client.force_login(self.student_b)
+        self.assertEqual(self.client.get(reverse("pdf_file_stream", args=["submission", sub_a.id])).status_code, 404)
 
         # Non-PDF shows fallback cleanly
         r_txt = self.client.get(reverse("pdf_preview", args=["material", mat_txt.id]))

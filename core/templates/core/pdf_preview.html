@@ -22,12 +22,19 @@
             <h1 class="hub-heading mb-0">{{ title }}</h1>
           </div>
           <div class="mc-pdf-header-actions">
-            <a href="{{ file_url }}" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">Open Tab</a>
-            <a href="{{ file_url }}" class="btn btn-sm hub-primary-button" download>Download</a>
+            {% if file_exists %}
+              <a href="{{ file_url }}" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">Open Tab</a>
+              <a href="{{ download_url }}" class="btn btn-sm hub-primary-button" download>Download</a>
+            {% endif %}
           </div>
         </div>
 
-        {% if is_pdf %}
+        {% if not file_exists %}
+          <section class="mc-panel text-center py-5">
+            <h2 class="h5 fw-bold mb-2">File not available on server</h2>
+            <p class="small mc-muted mb-0">This file (<strong>{{ filename }}</strong>) may have been cleared when the free Render server restarted. Please ask your teacher to re-upload it.</p>
+          </section>
+        {% elif is_pdf %}
           <section class="mc-panel mc-pdf-shell">
             <div class="mc-pdf-toolbar">
               <div class="mc-pdf-ctrl-group">
@@ -57,7 +64,7 @@
               </div>
               <div class="mc-pdf-fallback" id="mcPdfFallback" hidden>
                 <p class="mb-2 fw-semibold">Could not preview this PDF inline.</p>
-                <a href="{{ file_url }}" class="btn btn-sm hub-primary-button" download>Download {{ filename }}</a>
+                <a href="{{ download_url }}" class="btn btn-sm hub-primary-button" download>Download {{ filename }}</a>
               </div>
             </div>
           </section>
@@ -190,7 +197,7 @@
           <section class="mc-panel text-center py-5">
             <h2 class="h5 fw-bold mb-2">{{ filename }}</h2>
             <p class="small mc-muted mb-3">Inline preview is available for PDF files. Download to view this file.</p>
-            <a href="{{ file_url }}" class="btn hub-primary-button" download>Download {{ filename }}</a>
+            <a href="{{ download_url }}" class="btn hub-primary-button" download>Download {{ filename }}</a>
           </section>
         {% endif %}
       </div>
