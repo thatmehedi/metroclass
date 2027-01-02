@@ -185,6 +185,8 @@ DEFAULT_FROM_EMAIL = os.environ.get(
     if EMAIL_HOST_USER
     else "MetroClass <no-reply@metroclass.local>",
 )
+# Optional HTTPS email API (Brevo) — bypasses Render Free Tier's blocked SMTP port 587.
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
 
 # Explicit primary key default keeps Django 4/5 (PythonAnywhere) and Django 6 aligned.
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

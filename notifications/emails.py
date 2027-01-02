@@ -1,24 +1,76 @@
+from email.utils import parseaddr
+import json
 import logging
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from django.conf import settings
 from django.core.mail import EmailMessage, get_connection
 
 logger = logging.getLogger(__name__)
 
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+def _send_via_brevo(items, api_key, from_email):
+    """Send emails over HTTPS (port 443) via Brevo API — works on Render free tier."""
+    sender_name, sender_addr = parseaddr(from_email or "")
+    if not sender_addr:
+        logger.error("BREVO_API_KEY is set, but DEFAULT_FROM_EMAIL is missing/invalid.")
+        return 0
+    sender = {"email": sender_addr}
+    if sender_name:
+        sender["name"] = sender_name
+
+    sent_count = 0
+    for item in items:
+        payload = json.dumps(
+            {
+                "sender": sender,
+                "to": [{"email": item["to"]}],
+                "subject": item["subject"],
+                "textContent": item["body"],
+            }
+        ).encode("utf-8")
+        req = Request(
+            BREVO_API_URL,
+            data=payload,
+            headers={
+                "api-key": api_key,
+                "content-type": "application/json",
+                "accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=10) as resp:
+                if 200 <= resp.status < 300:
+                    sent_count += 1
+                else:
+                    logger.error(
+                        "Brevo API returned status %s for %s", resp.status, item["to"]
+                    )
+        except (HTTPError, URLError, OSError):
+            logger.exception("Failed to send Brevo API email to %s", item["to"])
+    return sent_count
+
 
 def send_individual_emails(items):
-    """Send one private email per recipient over a single mail connection.
+    """Send one private email per recipient.
 
-    Each item must be a dict with keys: ``to``, ``subject``, and ``body``.
-    Returns the number of emails sent successfully.
+    Uses Brevo HTTPS API (port 443) when BREVO_API_KEY is set (for Render free tier),
+    otherwise uses Django's configured EMAIL_BACKEND (Gmail SMTP locally).
     """
     valid_items = [item for item in items if item.get("to")]
     if not valid_items:
         return 0
 
     from_email = getattr(settings, "DEFAULT_FROM_EMAIL", None)
-    sent_count = 0
+    brevo_key = getattr(settings, "BREVO_API_KEY", "").strip()
+    if brevo_key:
+        return _send_via_brevo(valid_items, brevo_key, from_email)
 
+    sent_count = 0
     try:
         with get_connection() as connection:
             for item in valid_items:
