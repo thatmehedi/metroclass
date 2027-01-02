@@ -185,7 +185,11 @@ DEFAULT_FROM_EMAIL = os.environ.get(
     if EMAIL_HOST_USER
     else "MetroClass <no-reply@metroclass.local>",
 )
-# Optional HTTPS email API (Brevo) — bypasses Render Free Tier's blocked SMTP port 587.
+# Optional HTTPS email APIs (Resend / Brevo) — bypass Render Free Tier's blocked SMTP port 587.
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+RESEND_FROM_EMAIL = os.environ.get(
+    "RESEND_FROM_EMAIL", "MetroClass <onboarding@resend.dev>"
+).strip()
 BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
 
 # Explicit primary key default keeps Django 4/5 (PythonAnywhere) and Django 6 aligned.

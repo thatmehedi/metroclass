@@ -9,7 +9,45 @@ from django.core.mail import EmailMessage, get_connection
 
 logger = logging.getLogger(__name__)
 
+RESEND_API_URL = "https://api.resend.com/emails"
 BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+def _send_via_resend(items, api_key, from_email):
+    """Send emails over HTTPS (port 443) via Resend API — works on Render free tier."""
+    sender = (from_email or "MetroClass <onboarding@resend.dev>").strip()
+    sent_count = 0
+    for item in items:
+        payload = json.dumps(
+            {
+                "from": sender,
+                "to": [item["to"]],
+                "subject": item["subject"],
+                "text": item["body"],
+            }
+        ).encode("utf-8")
+        req = Request(
+            RESEND_API_URL,
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "MetroClass/1.0",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=10) as resp:
+                if 200 <= resp.status < 300:
+                    sent_count += 1
+                else:
+                    logger.error(
+                        "Resend API returned status %s for %s", resp.status, item["to"]
+                    )
+        except (HTTPError, URLError, OSError):
+            logger.exception("Failed to send Resend API email to %s", item["to"])
+    return sent_count
 
 
 def _send_via_brevo(items, api_key, from_email):
@@ -58,12 +96,21 @@ def _send_via_brevo(items, api_key, from_email):
 def send_individual_emails(items):
     """Send one private email per recipient.
 
-    Uses Brevo HTTPS API (port 443) when BREVO_API_KEY is set (for Render free tier),
-    otherwise uses Django's configured EMAIL_BACKEND (Gmail SMTP locally).
+    Priority:
+    1. Resend HTTPS API (when RESEND_API_KEY is set — works on Render free tier)
+    2. Brevo HTTPS API (when BREVO_API_KEY is set)
+    3. Django's configured EMAIL_BACKEND (Gmail SMTP locally)
     """
     valid_items = [item for item in items if item.get("to")]
     if not valid_items:
         return 0
+
+    resend_key = getattr(settings, "RESEND_API_KEY", "").strip()
+    if resend_key:
+        resend_from = getattr(
+            settings, "RESEND_FROM_EMAIL", "MetroClass <onboarding@resend.dev>"
+        )
+        return _send_via_resend(valid_items, resend_key, resend_from)
 
     from_email = getattr(settings, "DEFAULT_FROM_EMAIL", None)
     brevo_key = getattr(settings, "BREVO_API_KEY", "").strip()

@@ -209,3 +209,29 @@ class NotificationTests(TestCase):
             ).count(),
             0,
         )
+
+    def test_resend_api_used_when_key_is_set(self):
+        import json
+        from unittest.mock import MagicMock, patch
+        from django.test import override_settings
+        from notifications.emails import send_individual_emails
+
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.__exit__.return_value = False
+
+        with override_settings(
+            RESEND_API_KEY="re_test_key_123",
+            RESEND_FROM_EMAIL="MetroClass <onboarding@resend.dev>",
+        ), patch("notifications.emails.urlopen", return_value=mock_resp) as mock_open:
+            sent = send_individual_emails(
+                [{"to": "me@example.com", "subject": "Hello", "body": "Test body"}]
+            )
+            self.assertEqual(sent, 1)
+            req = mock_open.call_args[0][0]
+            self.assertEqual(req.full_url, "https://api.resend.com/emails")
+            self.assertEqual(req.get_header("Authorization"), "Bearer re_test_key_123")
+            payload = json.loads(req.data.decode("utf-8"))
+            self.assertEqual(payload["to"], ["me@example.com"])
+            self.assertEqual(payload["from"], "MetroClass <onboarding@resend.dev>")
